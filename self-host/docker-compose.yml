@@ -2,7 +2,7 @@
 # Only reachable from this Mac (bound to 127.0.0.1).
 services:
   postgres:
-    image: postgres:14   # already on this Mac, so no extra download
+    image: postgres:17   # n8n supports Postgres 17+ (16 on compatibility)
     restart: unless-stopped
     environment:
       POSTGRES_USER: ${POSTGRES_USER}

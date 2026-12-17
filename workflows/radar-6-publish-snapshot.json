@@ -1,0 +1,407 @@
+{
+  "name": "Radar 6 – publish public snapshot (GitHub Pages)",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7,
+              "triggerAtMinute": 30
+            }
+          ]
+        }
+      },
+      "id": "8cf5cd61-85dc-4288-aeb3-3b220993b529",
+      "name": "Every morning 07:30",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "ddde8957-423d-4812-9c8e-21610bf31b71",
+      "name": "Publish now",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "fabc0295-9552-479d-9675-d5b8a45618b9",
+              "name": "githubRepo",
+              "value": "lirael/n8n-builder-pain-radar",
+              "type": "string"
+            },
+            {
+              "id": "a08f01a9-5cde-40fa-8d8f-c25510917a1f",
+              "name": "githubBranch",
+              "value": "main",
+              "type": "string"
+            },
+            {
+              "id": "1c052477-56ca-47c0-88e9-ff3ef7580619",
+              "name": "snapshotPath",
+              "value": "docs/data/latest.json",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "58e6c9b6-e231-4e42-b8b7-7aba75db4f65",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_posts"
+        },
+        "returnAll": true
+      },
+      "id": "a059b220-abe6-456e-8c80-7a2664122c06",
+      "name": "Read posts",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        400
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_insights"
+        },
+        "returnAll": true
+      },
+      "id": "488af33b-5d08-46a9-9afa-34b68b103fb8",
+      "name": "Read insights",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        400
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_evals"
+        },
+        "returnAll": true
+      },
+      "id": "589fa305-7fa2-4fc6-a142-06cbac20ba73",
+      "name": "Read evals",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        400
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_eval_runs"
+        },
+        "returnAll": true
+      },
+      "id": "2bc7312f-444c-4e42-9cff-ff6cc76458c3",
+      "name": "Read eval runs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1200,
+        400
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build the public snapshot. ALLOW-LIST only: anything not named here never leaves your Mac.\n// Reply drafts, fix plans, Claude Code prompts, approval tokens, run links and your own labels stay private.\nconst POST_KEYS = ['postId', 'day', 'title', 'url', 'source', 'category', 'severity', 'area', 'enterprise', 'complaint', 'painScore', 'summary'];\nconst INS_KEYS = ['week', 'headline', 'themes', 'stats'];\nconst EVAL_KEYS = ['day', 'labelled', 'categoryAgreement', 'kappa', 'severityExact', 'severityWithinOne'];\nconst RUN_KEYS = ['runAt', 'promptVersion', 'model', 'goldenVersion', 'n', 'unreachable', 'categoryAgreement', 'categoryAgreementClear',\n  'kappa', 'severityExact', 'severityWithinOne', 'enterpriseAgreement', 'passed', 'failures', 'misses'];\nconst PRIVATE = ['fixPlan', 'claudePrompt', 'claudeCommand', 'approveToken', 'runUrl', 'fixStatus', 'impact', 'humanCategory', 'humanSeverity'];\nconst pick = (o, keys) => Object.fromEntries(keys.filter(k => o[k] !== undefined && o[k] !== null).map(k => [k, o[k]]));\nconst rows = (node, key) => { try { return $(node).all().map(i => i.json).filter(r => r[key]); } catch (e) { return []; } };\nconst since = $now.minus({ days: 30 }).toFormat('yyyy-MM-dd');\nconst snapshot = {\n  schema: 1,\n  generatedAt: new Date().toISOString(),\n  sample: false,\n  about: 'Public snapshot of the n8n builder pain radar: public posts, triage labels, trends and eval scores. https://github.com/' + $('Settings').first().json.githubRepo,\n  posts: rows('Read posts', 'postId').filter(r => r.day >= since).map(r => pick(r, POST_KEYS)),\n  insights: rows('Read insights', 'week').sort((a, b) => String(b.week).localeCompare(String(a.week))).slice(0, 8).map(r => pick(r, INS_KEYS)),\n  evals: rows('Read evals', 'day').sort((a, b) => String(b.day).localeCompare(String(a.day))).slice(0, 12).map(r => pick(r, EVAL_KEYS)),\n  evalRuns: rows('Read eval runs', 'runAt').sort((a, b) => String(a.runAt).localeCompare(String(b.runAt))).slice(-40).map(r => pick(r, RUN_KEYS)),\n};\n// Belt and braces: refuse to publish if a private field slipped in.\nconst text = JSON.stringify(snapshot, null, 1);\nconst leak = PRIVATE.find(k => text.includes(`\"${k}\"`));\nif (leak) throw new Error(`Refusing to publish: private field \"${leak}\" found in the snapshot`);\nreturn [{ json: { snapshot, text, counts: { posts: snapshot.posts.length, insights: snapshot.insights.length, evalRuns: snapshot.evalRuns.length } } }];"
+      },
+      "id": "d8bb9b5a-05c6-46f0-aed2-4527675b95b2",
+      "name": "Build public snapshot",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1440,
+        400
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://api.github.com/repos/{{ $('Settings').first().json.githubRepo }}/contents/{{ $('Settings').first().json.snapshotPath }}?ref={{ $('Settings').first().json.githubBranch }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "n8n-builder-pain-radar"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "f15cb241-a1b5-4e57-a91e-28fab6b5e194",
+      "name": "Get current file",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1680,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// One commit through the GitHub contents API. The sha is needed to update an existing file.\nconst cfg = $('Settings').first().json;\nconst snap = $('Build public snapshot').first().json;\nconst existing = $input.first().json;\nconst body = {\n  message: `Radar snapshot ${$now.toFormat('yyyy-MM-dd')}: ${snap.counts.posts} posts`,\n  content: Buffer.from(snap.text, 'utf8').toString('base64'),\n  branch: cfg.githubBranch,\n};\nif (existing && existing.sha) body.sha = existing.sha;\nreturn [{ json: { url: `https://api.github.com/repos/${cfg.githubRepo}/contents/${cfg.snapshotPath}`, body } }];"
+      },
+      "id": "03ed0184-3ef6-49bc-9aef-d808d7cd2cbd",
+      "name": "Prepare commit",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
+        400
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "method": "PUT",
+        "url": "={{ $json.url }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "X-GitHub-Api-Version",
+              "value": "2022-11-28"
+            },
+            {
+              "name": "User-Agent",
+              "value": "n8n-builder-pain-radar"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.body) }}"
+      },
+      "id": "1fc507dd-0ff3-4ec1-b735-f95e50dd4cfb",
+      "name": "Commit snapshot to GitHub",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2160,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "stopWorkflow"
+    },
+    {
+      "parameters": {
+        "content": "## Publish a public snapshot\nAfter the daily scan, this commits `docs/data/latest.json` to your **public** repo. GitHub Pages then shows it at https://lirael.github.io/n8n-builder-pain-radar/.\n\n**Allow-list only:** posts (title, link, summary, category, severity, area), weekly themes and eval scores. Reply drafts, fix plans, Claude Code prompts, approval tokens, run links and your own labels are never exported, and the code refuses to publish if one slips in.\n\nCredential: a fine-grained GitHub token with access to **this repo only**, Contents: read and write.",
+        "height": 250,
+        "width": 1500,
+        "color": 4
+      },
+      "id": "f3fa6075-7327-4bce-bf7f-0f8c7d733418",
+      "name": "P1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        20
+      ]
+    }
+  ],
+  "connections": {
+    "Every morning 07:30": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Publish now": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read posts": {
+      "main": [
+        [
+          {
+            "node": "Read insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read insights": {
+      "main": [
+        [
+          {
+            "node": "Read evals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read evals": {
+      "main": [
+        [
+          {
+            "node": "Read eval runs",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read eval runs": {
+      "main": [
+        [
+          {
+            "node": "Build public snapshot",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build public snapshot": {
+      "main": [
+        [
+          {
+            "node": "Get current file",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get current file": {
+      "main": [
+        [
+          {
+            "node": "Prepare commit",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare commit": {
+      "main": [
+        [
+          {
+            "node": "Commit snapshot to GitHub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Europe/Brussels"
+  },
+  "pinData": {},
+  "tags": []
+}

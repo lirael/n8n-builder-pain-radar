@@ -20,6 +20,8 @@ GitHub issues + forum ──► dedupe & pain score ──► Claude triage ─�
 | `workflows/radar-3-weekly-themes.json` | Mondays 08:00: this week vs last week, themes with real counts |
 | `workflows/radar-4-triage-eval.json` | Your hand labels vs Claude: agreement, Cohen's κ, severity match |
 | `workflows/radar-5-regression-eval.json` | Mondays 07:00: the triage prompt vs the 30-post golden set, fails below threshold |
+| `workflows/radar-6-publish-snapshot.json` | 07:30 daily: public-only snapshot to GitHub Pages |
+| `docs/` | The public GitHub Pages dashboard |
 | `evals/`, `prompts/` | `golden.jsonl`, `run_eval.py` and how the labels were made |
 | `workflows/radar-error-alert.json` | Emails you when any radar workflow fails |
 | `self-host/docker-compose.yml`, `.env.example` | n8n + Postgres on your Mac |
@@ -54,7 +56,7 @@ This is for macOS. You don't need `sudo` or `systemctl` (that's Linux). Type eac
        cd ~/n8n-radar
        docker compose up -d
 
-   The first start downloads the n8n image (a few hundred MB). Postgres is already on your Mac.
+   The first start downloads the n8n and Postgres 17 images (a few hundred MB each). n8n needs Postgres 17 or newer.
 
 4. **Open http://localhost:5678** and create your owner account. It's local and only on your Mac (bound to 127.0.0.1).
 
@@ -81,7 +83,7 @@ In n8n go to **Overview → Credentials → Create**.
 
 ## Part C · Import and connect (about 15 min)
 
-1. **Import all seven workflows.** For each, go to *Workflows → Create → ⋯ → Import from File*, then **Save**. Start with `radar-error-alert.json`.
+1. **Import all eight workflows.** For each, go to *Workflows → Create → ⋯ → Import from File*, then **Save**. Start with `radar-error-alert.json`.
 2. **Run "Radar 0 – setup tables"** once: open it and click **Test workflow**. Under *Overview → Data tables* you now see `radar_posts`, `radar_insights`, `radar_evals` and `radar_eval_runs`.
 3. **Fill in the Settings nodes:**
    - In Radar 1 and Radar 3, set `digestTo` to your email (and `baseUrl` if you're not on localhost).
@@ -93,7 +95,7 @@ In n8n go to **Overview → Credentials → Create**.
    - *Dashboard (GET /radar)*: "Radar dashboard".
    - Data table nodes show `radar_posts` etc. by name. If one shows a warning, pick the table from the list.
 5. **Connect error handling:** in every radar workflow, open *⋯ → Settings → Error workflow* and choose *Radar – error alert*.
-6. **Activate** Radar 1, 2, 3, 4 and 5 with the toggle at the top. Webhooks and schedules only work when a workflow is active.
+6. **Activate** Radar 1 to 6 with the toggle at the top. Webhooks and schedules only work when a workflow is active.
 
 ## Part D · The private GitHub repo for fixes (about 5 min)
 
@@ -115,12 +117,22 @@ In n8n go to **Overview → Credentials → Create**.
    - Then open Radar 4 → Test workflow. The score shows on the dashboard.
 6. **Regression eval:** open Radar 5 → Test workflow. It fetches `evals/golden.jsonl` from the public repo, triages the 30 posts with the same prompt as Radar 1, and saves the run to `radar_eval_runs`. The dashboard's *Triage regression evals* panel shows the score, the prompt version and pass or fail. If it fails, you get the error-alert email. Change `goldenUrl` in its Settings node if you use your own copy of the golden set.
 
+## Part E2 · Public dashboard on GitHub Pages (about 10 min)
+
+1. **Turn on Pages:** in `lirael/n8n-builder-pain-radar`, go to *Settings → Pages*. Choose *Deploy from a branch*, pick **main** and **/docs**, then click **Save**. After a minute or two, https://lirael.github.io/n8n-builder-pain-radar/ shows the sample data.
+2. **Create a fine-grained token:** go to *GitHub → Settings → Developer settings → Personal access tokens → Fine-grained tokens → Generate new token*. Under *Repository access*, pick *Only select repositories → n8n-builder-pain-radar*. Under *Repository permissions*, set **Contents** to *Read and write* and leave the rest at *No access*. Give it an expiry date.
+3. **Add the n8n credential:** create a *Header Auth* credential named "GitHub radar repo (Pages)". Set *Name* to `Authorization` and *Value* to `Bearer`, a space, then the token. Pick it on *Get current file* and *Commit snapshot to GitHub* in Radar 6.
+4. **Open Radar 6** and click **Publish now**, then refresh the Pages link. Activate Radar 6 so it runs every morning at 07:30.
+5. Radar 6 commits to `main` every day, so in Terminal run `git pull --rebase` before you push your own changes.
+
+Only allow-listed fields are published: the post title, link, summary and labels, the themes and the eval scores. Reply drafts, fix plans, prompts, tokens and your own labels stay on your Mac.
+
 ## Part F · Screenshots for the n8n application
 
 The form asks for a screenshot of your first workflow. Send the strongest one or two.
 
 1. **Radar 1 after a test run** (main screenshot). Press `Shift + 1` to fit the canvas, then take the screenshot with `Cmd + Shift + 4`. The five coloured notes (Listen, Guard, Triage, Offer a fix, Store + report) plus the green ticks and item counts tell the story without words.
-2. **The dashboard** in the browser, top part: KPIs, trend line and themes. It shows you think in outcomes.
+2. **The dashboard** in the browser, top part: KPIs, trend line and themes. It shows you think in outcomes. You can also paste the public link, https://lirael.github.io/n8n-builder-pain-radar/, into the application.
 3. *Optional:* **Radar 2's canvas.** Its notes explain the two-step approval and the one-time token, which is the governance story for an Enterprise PM.
 
 Tip: hide the browser bookmarks bar, and use a clean window at about 1440 px wide.
