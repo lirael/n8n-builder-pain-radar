@@ -6,8 +6,11 @@ A small product-feedback system built entirely in n8n. Every morning it reads ne
 
 **Live dashboard: [lirael.github.io/n8n-builder-pain-radar](https://lirael.github.io/n8n-builder-pain-radar/)**, a public snapshot published by the workflow after each daily run.
 
-![Dashboard](docs/screenshots/dashboard.png)
-<!-- Screenshot placeholders: add docs/screenshots/dashboard.png, daily-scan.png and approve.png -->
+![The dashboard served by n8n, with real data from the first run](docs/screenshots/dashboard.png)
+
+| The daily scan in n8n | One-click approval for a Claude Code fix |
+|---|---|
+| [![Radar 1, the daily scan workflow in the n8n editor](docs/screenshots/daily-scan.png)](docs/screenshots/daily-scan.png) | [![The approval page for a Claude Code fix run](docs/screenshots/approve.png)](docs/screenshots/approve.png) |
 
 ## What it does
 
