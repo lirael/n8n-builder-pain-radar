@@ -1,0 +1,182 @@
+{
+  "name": "Radar 4 – triage eval",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "b0681995-db15-4ffd-b3b5-ffd95a693094",
+      "name": "Run eval",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                0
+              ],
+              "triggerAtHour": 18
+            }
+          ]
+        }
+      },
+      "id": "feaca40b-90f5-4dbe-bd71-03baec8f6ef9",
+      "name": "Sundays 18:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_posts"
+        },
+        "returnAll": true
+      },
+      "id": "7aaf978b-3bd4-48a0-8044-75381259f5f8",
+      "name": "Read posts",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        400
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Compare your hand labels with Claude's triage.\n// Label posts in the radar_posts data table: humanCategory (bug, feature_request, docs_gap,\n// question, praise, other) and humanSeverity (S1-S4). Label before you look at Claude's columns.\nconst norm = (s) => { s = String(s || '').trim().toLowerCase().replace(/[\\s-]+/g, '_');\n  const syn = { feature: 'feature_request', request: 'feature_request', docs: 'docs_gap', doc: 'docs_gap', documentation: 'docs_gap', q: 'question' };\n  return syn[s] || s; };\nconst rows = $('Read posts').all().map(i => i.json).filter(r => r.postId && r.humanCategory && r.category !== 'untriaged');\nif (!rows.length) return [];   // nothing labelled yet: stop quietly\nconst n = rows.length;\nconst agree = rows.filter(r => norm(r.humanCategory) === norm(r.category)).length;\n// Cohen's kappa for category\nconst cats = [...new Set(rows.flatMap(r => [norm(r.humanCategory), norm(r.category)]))];\nconst pH = (c) => rows.filter(r => norm(r.humanCategory) === c).length / n;\nconst pC = (c) => rows.filter(r => norm(r.category) === c).length / n;\nconst po = agree / n, pe = cats.reduce((s, c) => s + pH(c) * pC(c), 0);\nconst kappa = pe === 1 ? 1 : (po - pe) / (1 - pe);\n// Severity\nconst sevRows = rows.filter(r => /^S[1-4]$/i.test(String(r.humanSeverity || '').trim()) && r.severity);\nconst sv = (s) => Number(String(s).trim().slice(1));\nconst sevExact = sevRows.filter(r => sv(r.humanSeverity) === sv(r.severity)).length;\nconst sevOne = sevRows.filter(r => Math.abs(sv(r.humanSeverity) - sv(r.severity)) <= 1).length;\n// Confusion pairs and disagreements\nconst conf = {};\nfor (const r of rows) { const k = `${norm(r.humanCategory)} → ${norm(r.category)}`; conf[k] = (conf[k] || 0) + 1; }\nconst dis = rows.filter(r => norm(r.humanCategory) !== norm(r.category))\n  .map(r => ({ postId: r.postId, title: r.title, human: norm(r.humanCategory), claude: norm(r.category), url: r.url }));\nconst r1 = (x) => Math.round(x * 1000) / 10;\nreturn [{ json: {\n  day: $now.toFormat('yyyy-MM-dd'),\n  labelled: n,\n  categoryAgreement: r1(po),\n  kappa: Math.round(kappa * 100) / 100,\n  severityExact: sevRows.length ? r1(sevExact / sevRows.length) : 0,\n  severityWithinOne: sevRows.length ? r1(sevOne / sevRows.length) : 0,\n  confusion: JSON.stringify(conf),\n  disagreements: JSON.stringify(dis.slice(0, 30)),\n} }];"
+      },
+      "id": "22f27def-71b3-4892-8d5b-20f577c1f442",
+      "name": "Score agreement",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        480,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_evals"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "day",
+              "condition": "eq",
+              "keyValue": "={{ $json.day }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "13ed370b-796b-4b05-9969-fb0388705a59",
+      "name": "Save to radar_evals",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## Is the triage any good?\n1. Open the **radar_posts** data table and fill `humanCategory` + `humanSeverity` for ~20 posts, *before* reading Claude's columns.\n2. Run this workflow.\nIt computes category agreement, Cohen's κ (agreement beyond chance), exact and ±1 severity match, a confusion list and the disagreements to look at. The score shows on the dashboard.",
+        "height": 220,
+        "width": 760,
+        "color": 5
+      },
+      "id": "2fd15c6b-37d6-4142-a7dc-2751b93ee433",
+      "name": "E1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        -40,
+        40
+      ]
+    }
+  ],
+  "connections": {
+    "Run eval": {
+      "main": [
+        [
+          {
+            "node": "Read posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Sundays 18:00": {
+      "main": [
+        [
+          {
+            "node": "Read posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read posts": {
+      "main": [
+        [
+          {
+            "node": "Score agreement",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Score agreement": {
+      "main": [
+        [
+          {
+            "node": "Save to radar_evals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Europe/Brussels"
+  },
+  "pinData": {},
+  "tags": []
+}

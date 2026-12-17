@@ -1,0 +1,21 @@
+<div style="font-family:Inter,Arial,sans-serif;max-width:760px">
+<h2>n8n builder pain radar · 2026-12-17</h2>
+<p><b>6</b> new posts · <b>4</b> complaints · <b>1</b> fix drafts · <b>2</b> not triaged</p>
+<p><b>Where builders hurt most:</b> Credentials (1) · Editor UI (1) · Execution engine (1) · Source control (1)</p>
+<p style="color:#b60"><b>Source warnings:</b> Forum feature requests: getaddrinfo ENOTFOUND community.n8n.io</p>
+<h3>🔥 Fix now (S1/S2 bugs, with a Claude Code plan)</h3><ul><li style="margin-bottom:16px"><b>[S2] <a href="https://github.com/n8n-io/n8n/issues/47953">Calendly OAuth2 API credential fails to connect: PKCE (code_challenge / S256) is now required by Calendly but not sent by n8n</a></b><br>
+  <b>Likely cause:</b> Regex misses quoted keys <small>(risk: low)</small><br>
+  <b>Files to check:</b> packages/core/src/x.ts<br>
+  <b>Steps:</b><ol><li>a</li><li>b</li></ol>
+  <b>Run in Claude Code:</b><pre style="white-space:pre-wrap;background:#f4f4f4;padding:8px">cd n8n &amp;&amp; git switch -c fix/gh-47953 &amp;&amp; claude "Fix GitHub issue https://github.com/n8n-io/n8n/issues/47953\n\nReproduce with a failing test, fix, run tests. Do not push."</pre>
+  <b>Reply draft (review before posting):</b><blockquote>Thanks "for" reporting!</blockquote></li></ul>
+<h3>🏢 Enterprise-relevant</h3><ul><li><b>[S2] question</b> · Source control<br>
+  <a href="https://github.com/n8n-io/n8n/issues/47970">validateFilterParameter never reports invalid filter conditions</a> <small>(GitHub issue)</small><br>
+  Summary 4 <i>Impact 4</i></li></ul>
+<h3>📋 Everything else</h3><ul><li><b>[S1] question</b> · Execution engine<br>
+  <a href="https://github.com/n8n-io/n8n/issues/47956">Wise node returns HTTP 404 for business profiles due to suspected legacy v1 API endpoint</a> <small>(GitHub issue)</small><br>
+  Summary 2 <i>Impact 2</i></li><li><b>[S3] bug</b> · Editor UI<br>
+  <a href="https://github.com/n8n-io/n8n/issues/47768">Google Drive node: Copy always sends copyRequiresWriterPermission, now fails for shared drive Content Managers (403)</a> <small>(GitHub issue)</small><br>
+  Summary 1 <i>Impact 1</i></li></ul>
+<h3>⚠️ Not triaged (check by hand)</h3><ul><li><a href="https://github.com/n8n-io/n8n/issues/47803">AI Agent v1.6 to v1.9 with a removed mode (SQL Agent, ReAct) runs as Tools Agent on v3 instead of stopping with an error</a>: 429 rate limited</li><li><a href="https://github.com/n8n-io/n8n/issues/47770">MCP Server Trigger on n8n Cloud: tools/list response truncated after 14 bytes (curl error 56, malformed chunked encoding)</a>: Could not parse triage JSON</li></ul>
+<p><small>Drafts only: nothing is posted to GitHub or the forum automatically.</small></p></div>

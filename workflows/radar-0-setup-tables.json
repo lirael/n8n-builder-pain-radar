@@ -1,0 +1,275 @@
+{
+  "name": "Radar 0 – setup tables (run once)",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "f41c7a0d-86cf-41df-98c4-ef4e86d311c8",
+      "name": "Run once",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "radar_posts",
+        "columns": {
+          "column": [
+            {
+              "name": "postId",
+              "type": "string"
+            },
+            {
+              "name": "day",
+              "type": "string"
+            },
+            {
+              "name": "humanCategory",
+              "type": "string"
+            },
+            {
+              "name": "humanSeverity",
+              "type": "string"
+            },
+            {
+              "name": "title",
+              "type": "string"
+            },
+            {
+              "name": "url",
+              "type": "string"
+            },
+            {
+              "name": "source",
+              "type": "string"
+            },
+            {
+              "name": "category",
+              "type": "string"
+            },
+            {
+              "name": "severity",
+              "type": "string"
+            },
+            {
+              "name": "area",
+              "type": "string"
+            },
+            {
+              "name": "enterprise",
+              "type": "boolean"
+            },
+            {
+              "name": "complaint",
+              "type": "boolean"
+            },
+            {
+              "name": "painScore",
+              "type": "number"
+            },
+            {
+              "name": "summary",
+              "type": "string"
+            },
+            {
+              "name": "impact",
+              "type": "string"
+            },
+            {
+              "name": "fixStatus",
+              "type": "string"
+            },
+            {
+              "name": "fixPlan",
+              "type": "string"
+            },
+            {
+              "name": "claudePrompt",
+              "type": "string"
+            },
+            {
+              "name": "claudeCommand",
+              "type": "string"
+            },
+            {
+              "name": "approveToken",
+              "type": "string"
+            },
+            {
+              "name": "runUrl",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "8fcac486-f254-4d0c-8974-822474fb6ef7",
+      "name": "Create radar_posts",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "radar_insights",
+        "columns": {
+          "column": [
+            {
+              "name": "week",
+              "type": "string"
+            },
+            {
+              "name": "headline",
+              "type": "string"
+            },
+            {
+              "name": "themes",
+              "type": "string"
+            },
+            {
+              "name": "stats",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "51e8b7eb-1aa6-4462-9c21-f128c4d1065b",
+      "name": "Create radar_insights",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        300
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "resource": "table",
+        "operation": "create",
+        "tableName": "radar_evals",
+        "columns": {
+          "column": [
+            {
+              "name": "day",
+              "type": "string"
+            },
+            {
+              "name": "labelled",
+              "type": "number"
+            },
+            {
+              "name": "categoryAgreement",
+              "type": "number"
+            },
+            {
+              "name": "kappa",
+              "type": "number"
+            },
+            {
+              "name": "severityExact",
+              "type": "number"
+            },
+            {
+              "name": "severityWithinOne",
+              "type": "number"
+            },
+            {
+              "name": "confusion",
+              "type": "string"
+            },
+            {
+              "name": "disagreements",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "3abdc870-48e8-42d4-9532-93f1df4699ce",
+      "name": "Create radar_evals",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        720,
+        300
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "content": "## Run me once\nCreates the three data tables the radar uses. Safe to run again: existing tables are reused.\n\n`humanCategory` and `humanSeverity` sit right after the post, so you can label before you see Claude's answer.",
+        "height": 200,
+        "width": 700,
+        "color": 4
+      },
+      "id": "cc4fbee4-47c4-4eef-8b03-d71fe0676e68",
+      "name": "Note",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        200,
+        40
+      ]
+    }
+  ],
+  "connections": {
+    "Run once": {
+      "main": [
+        [
+          {
+            "node": "Create radar_posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create radar_posts": {
+      "main": [
+        [
+          {
+            "node": "Create radar_insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create radar_insights": {
+      "main": [
+        [
+          {
+            "node": "Create radar_evals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Europe/Brussels"
+  },
+  "pinData": {},
+  "tags": []
+}

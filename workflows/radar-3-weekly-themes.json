@@ -1,0 +1,362 @@
+{
+  "name": "Radar 3 – weekly themes",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "weeksInterval": 1,
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 8
+            }
+          ]
+        }
+      },
+      "id": "41e27eb3-e918-43cf-be53-90c12d2126e5",
+      "name": "Mondays 08:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "c8e436bb-bb0f-4b84-9444-56b112971504",
+      "name": "Test run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "82ef859d-2bc6-48ec-986a-52828dc543a8",
+              "name": "insightModel",
+              "value": "claude-sonnet-5-5",
+              "type": "string"
+            },
+            {
+              "id": "8ad2d032-2747-447b-8a14-a0a1cc6af8b4",
+              "name": "baseUrl",
+              "value": "http://localhost:5678",
+              "type": "string"
+            },
+            {
+              "id": "ab3489ba-c2b0-4f35-ac80-1bac35dc5792",
+              "name": "digestTo",
+              "value": "you@example.com",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a2979353-f355-411c-9798-7c9a355997ba",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "get",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_posts"
+        },
+        "returnAll": true
+      },
+      "id": "2abd28d4-2a91-478a-896f-020f14b88772",
+      "name": "Read posts",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        400
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Split stored posts into this week and last week, compute hard numbers in code,\n// and ask Claude only to name the themes (it returns post ids, we count).\nconst cfg = $('Settings').first().json;\nconst posts = $('Read posts').all().map(i => i.json).filter(r => r.postId && r.category !== 'untriaged');\nconst dayKey = (n) => $now.minus({ days: n }).toFormat('yyyy-MM-dd');\nconst thisW = posts.filter(p => p.day >= dayKey(6));\nconst lastW = posts.filter(p => p.day >= dayKey(13) && p.day < dayKey(6));\nif (!thisW.length) return [];   // nothing to summarise: stop quietly\nconst fmt = (p, id) => `${id} | ${p.category} | ${p.severity} | ${p.area}${p.enterprise ? ' | enterprise' : ''} | ${p.summary || p.title}`;\nconst T = thisW.slice(0, 150).map((p, i) => ({ id: 'T' + (i + 1), p }));\nconst L = lastW.slice(0, 150).map((p, i) => ({ id: 'L' + (i + 1), p }));\nconst system = `You are a product manager at n8n analysing what users complained about.\nGroup the posts into 3 to 7 themes a PM can act on (for example \"Git sync conflicts\" or \"OAuth credentials break after upgrade\").\nPosts starting with T are from this week, posts starting with L from last week. Put each post in at most one theme.\nReturn ONLY one JSON object:\n{\"headline\": one sentence with the single most important change this week,\n \"themes\": [{\"name\": short, \"description\": one sentence, \"this_week\": [\"T1\", ...], \"last_week\": [\"L3\", ...],\n   \"enterprise\": boolean, \"action\": one concrete next step for the product team}],\n \"watch_out\": one sentence on an early signal that is still small}\nDo not invent posts or numbers.`;\nconst user = 'THIS WEEK\\n' + T.map(x => fmt(x.p, x.id)).join('\\n') + '\\n\\nLAST WEEK\\n' + (L.map(x => fmt(x.p, x.id)).join('\\n') || '(no data)');\nreturn [{ json: {\n  week: dayKey(6),\n  idMap: Object.fromEntries([...T, ...L].map(x => [x.id, x.p.url])),\n  counts: { thisWeek: thisW.length, lastWeek: lastW.length,\n    complaintsThis: thisW.filter(p => p.complaint).length, complaintsLast: lastW.filter(p => p.complaint).length },\n  requestBody: { model: cfg.insightModel, max_tokens: 2500, system, messages: [{ role: 'user', content: user }] },\n} }];"
+      },
+      "id": "81c85cff-6c2a-4742-98c5-b3187501bcb4",
+      "name": "Compare weeks",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 3,
+              "batchInterval": 1500
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "id": "219aa717-7d0b-4c3b-b76c-17d3a975aeac",
+      "name": "Claude: name the themes",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        960,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const prep = $('Compare weeks').first().json;\nconst pct = (a, b) => b ? Math.round((a - b) / b * 100) : null;\nconst res = $input.first().json;\nlet out = null;\nif (!res.error) {\n  const raw = (res.content && res.content[0] && res.content[0].text) || '';\n  try { const m = raw.match(/\\{[\\s\\S]*\\}/); out = JSON.parse(m ? m[0] : raw); } catch (e) { out = null; }\n}\nlet themes, headline;\nif (out && Array.isArray(out.themes)) {\n  themes = out.themes.map(t => {\n    const tw = (t.this_week || []).filter(id => prep.idMap[id]);\n    const lw = (t.last_week || []).filter(id => prep.idMap[id]);\n    return { name: t.name, description: t.description, enterprise: !!t.enterprise, action: t.action,\n      thisWeek: tw.length, lastWeek: lw.length, change: lw.length ? pct(tw.length, lw.length) : null,\n      examples: tw.slice(0, 3).map(id => prep.idMap[id]) };\n  }).filter(t => t.thisWeek > 0).sort((a, b) => b.thisWeek - a.thisWeek);\n  headline = out.headline + (out.watch_out ? ' Watch: ' + out.watch_out : '');\n} else {\n  themes = [];\n  headline = 'Claude was unavailable this week, so only the numbers are shown.';\n}\nreturn [{ json: {\n  week: prep.week,\n  headline: String(headline).slice(0, 600),\n  themes: JSON.stringify(themes),\n  stats: JSON.stringify(prep.counts),\n} }];"
+      },
+      "id": "81d2b185-b577-4430-9f38-21b7ce616173",
+      "name": "Themes with real counts",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_insights"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "week",
+              "condition": "eq",
+              "keyValue": "={{ $json.week }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "9b51c96f-3ef3-40f7-b9e1-c201238347d0",
+      "name": "Save to radar_insights",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Settings').first().json;\nconst ins = $('Themes with real counts').first().json;\nconst c = JSON.parse(ins.stats);\nconst themes = JSON.parse(ins.themes);\nconst esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst ch = (v) => v == null ? '(new)' : `${v > 0 ? '▲' : '▼'} ${Math.abs(v)}%`;\nconst html = `<div style=\"font-family:Inter,Arial,sans-serif;max-width:720px\"><h2>Weekly themes · week of ${esc(ins.week)}</h2>\n<p><b>${esc(ins.headline)}</b></p>\n<p>${c.thisWeek} posts (${c.complaintsThis} complaints) this week vs ${c.lastWeek} (${c.complaintsLast}) last week.</p>\n<ol>${themes.map(t => `<li><b>${esc(t.name)}</b> · ${t.thisWeek} posts ${ch(t.change)}${t.enterprise ? ' · 🏢' : ''}<br>${esc(t.description)}<br><i>Next step: ${esc(t.action)}</i><br>${t.examples.map(u => `<a href=\"${esc(u)}\">example</a>`).join(' · ')}</li>`).join('')}</ol>\n<p><a href=\"${cfg.baseUrl.replace(/\\/$/, '')}/webhook/radar\">Open the dashboard →</a></p></div>`;\nreturn [{ json: { to: cfg.digestTo, subject: `n8n pain radar · weekly themes ${ins.week}`, html } }];"
+      },
+      "id": "1ca89392-f815-417c-84a0-32fd4235d7e8",
+      "name": "Build weekly email",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1680,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.to }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "42c51533-881e-4e6e-a81f-3afe5faf5306",
+      "name": "Email the themes",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        1920,
+        400
+      ],
+      "webhookId": "6f6fb77d-dff2-4f56-8136-b0922c1a1ff3",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## Weekly themes\nThis week vs last week from **radar_posts**. Claude only names the themes and assigns post ids. The code does the counting, so the trend numbers are real. If Claude fails, the numbers are still saved.",
+        "height": 150,
+        "width": 1200,
+        "color": 6
+      },
+      "id": "e83421a8-3b84-4912-942d-b0135e7641df",
+      "name": "W1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        440,
+        120
+      ]
+    }
+  ],
+  "connections": {
+    "Mondays 08:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test run": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "Read posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read posts": {
+      "main": [
+        [
+          {
+            "node": "Compare weeks",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compare weeks": {
+      "main": [
+        [
+          {
+            "node": "Claude: name the themes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude: name the themes": {
+      "main": [
+        [
+          {
+            "node": "Themes with real counts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Themes with real counts": {
+      "main": [
+        [
+          {
+            "node": "Save to radar_insights",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to radar_insights": {
+      "main": [
+        [
+          {
+            "node": "Build weekly email",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build weekly email": {
+      "main": [
+        [
+          {
+            "node": "Email the themes",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Europe/Brussels"
+  },
+  "pinData": {},
+  "tags": []
+}

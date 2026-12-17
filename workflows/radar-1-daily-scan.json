@@ -1,0 +1,1043 @@
+{
+  "name": "Radar 1 – daily scan",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "triggerAtHour": 7
+            }
+          ]
+        }
+      },
+      "id": "a39b5a87-61c8-4830-bf44-51f4374498f5",
+      "name": "Every morning 07:00",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f2c42818-9e56-4f7a-81a1-e7395dedae0f",
+      "name": "Test run",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        500
+      ]
+    },
+    {
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "6082a4ae-cb52-4de6-958b-cb687af11249",
+              "name": "lookbackHours",
+              "value": 24,
+              "type": "number"
+            },
+            {
+              "id": "f5d32551-8582-4524-9cc2-9bce6bbf0541",
+              "name": "maxPosts",
+              "value": 20,
+              "type": "number"
+            },
+            {
+              "id": "f3bf25b7-8932-432e-9ca8-fc1cdbabb2d6",
+              "name": "sourceCount",
+              "value": 3,
+              "type": "number"
+            },
+            {
+              "id": "3fcf6b18-1a7a-4c3d-93a9-0c419153fc49",
+              "name": "triageModel",
+              "value": "claude-haiku-5-5",
+              "type": "string"
+            },
+            {
+              "id": "8341a6a5-7424-4681-b661-0437a8ac08ba",
+              "name": "fixModel",
+              "value": "claude-sonnet-5-5",
+              "type": "string"
+            },
+            {
+              "id": "d979abaf-2d23-42db-b57e-f21cf26cfa99",
+              "name": "baseUrl",
+              "value": "http://localhost:5678",
+              "type": "string"
+            },
+            {
+              "id": "3feef640-2522-4fdd-83ad-0b0b65a71e2d",
+              "name": "digestTo",
+              "value": "you@example.com",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "7dca653b-c617-46b7-9324-ede83e0a0d95",
+      "name": "Settings",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        240,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "url": "=https://api.github.com/search/issues?q=repo:n8n-io/n8n+is:issue+created:%3E%3D{{ $now.minus({ hours: $json.lookbackHours }).toUTC().toFormat('yyyy-MM-dd') }}&sort=created&order=desc&per_page=50",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Accept",
+              "value": "application/vnd.github+json"
+            },
+            {
+              "name": "User-Agent",
+              "value": "n8n-builder-pain-radar"
+            }
+          ]
+        },
+        "options": {
+          "timeout": 30000
+        }
+      },
+      "id": "c509131b-bb67-4916-baaa-8d5d638402f8",
+      "name": "GitHub: new issues",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        480,
+        180
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://community.n8n.io/c/questions/12.rss",
+        "options": {}
+      },
+      "id": "484a8dcc-5fa8-41f0-9b4e-8005f9898246",
+      "name": "Forum: Questions",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "url": "https://community.n8n.io/c/feature-requests/5.rss",
+        "options": {}
+      },
+      "id": "b8e18f0e-3660-42fb-a513-f183a496dcf5",
+      "name": "Forum: Feature requests",
+      "type": "n8n-nodes-base.rssFeedRead",
+      "typeVersion": 1.1,
+      "position": [
+        480,
+        620
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 3000,
+      "onError": "continueRegularOutput",
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// GitHub search returns one item with an `items` array; turn it into one item per issue.\nconst out = [];\nfor (const it of $input.all()) {\n  const j = it.json;\n  if (j.error) {\n    out.push({ json: { _sourceError: true, source: 'GitHub', error: String(j.error.message || j.error) } });\n    continue;\n  }\n  for (const i of (j.items || [])) {\n    if (i.pull_request) continue; // issues only, no PRs\n    out.push({ json: {\n      source: 'GitHub issue',\n      id: 'gh-' + i.number,\n      title: i.title,\n      body: (i.body || '').slice(0, 4000),\n      url: i.html_url,\n      author: i.user ? i.user.login : '',\n      createdAt: i.created_at,\n      labels: (i.labels || []).map(l => l.name),\n      comments: i.comments || 0,\n      reactions: (i.reactions && i.reactions.total_count) || 0,\n    }});\n  }\n}\nreturn out;"
+      },
+      "id": "5d86e6f1-ebe7-4b05-9c10-f88c4aaf252c",
+      "name": "Normalize GitHub",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        180
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Community forum RSS -> same shape as GitHub issues.\nconst strip = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\\s+/g, ' ').trim();\nconst out = [];\nfor (const it of $input.all()) {\n  const j = it.json;\n  if (j.error) {\n    out.push({ json: { _sourceError: true, source: 'Forum questions', error: String(j.error.message || j.error) } });\n    continue;\n  }\n  if (!j.link) continue;\n  out.push({ json: {\n    source: 'Community forum',\n    id: 'forum-' + j.link.replace(/\\/\\d+$/, ''),\n    title: j.title,\n    body: strip(j.contentSnippet || j.content).slice(0, 4000),\n    url: j.link,\n    author: j.creator || '',\n    createdAt: new Date(j.isoDate || j.pubDate).toISOString(),\n    labels: j.categories || [],\n    comments: 0,\n    reactions: 0,\n  }});\n}\nreturn out;"
+      },
+      "id": "86030cc4-f452-4601-a6d3-486f3e241b7f",
+      "name": "Normalize forum",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        400
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Community forum RSS -> same shape as GitHub issues.\nconst strip = (h) => String(h || '').replace(/<[^>]+>/g, ' ').replace(/&nbsp;/g, ' ').replace(/\\s+/g, ' ').trim();\nconst out = [];\nfor (const it of $input.all()) {\n  const j = it.json;\n  if (j.error) {\n    out.push({ json: { _sourceError: true, source: 'Forum feature requests', error: String(j.error.message || j.error) } });\n    continue;\n  }\n  if (!j.link) continue;\n  out.push({ json: {\n    source: 'Forum feature request',\n    id: 'forum-' + j.link.replace(/\\/\\d+$/, ''),\n    title: j.title,\n    body: strip(j.contentSnippet || j.content).slice(0, 4000),\n    url: j.link,\n    author: j.creator || '',\n    createdAt: new Date(j.isoDate || j.pubDate).toISOString(),\n    labels: j.categories || [],\n    comments: 0,\n    reactions: 0,\n  }});\n}\nreturn out;"
+      },
+      "id": "b82b5b4a-c459-4ffe-b670-9d7428176d95",
+      "name": "Normalize requests",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        720,
+        620
+      ],
+      "alwaysOutputData": true
+    },
+    {
+      "parameters": {
+        "numberInputs": 3
+      },
+      "id": "c38d8547-6d04-4b0e-be4e-6470a96f9d80",
+      "name": "Combine sources",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.1,
+      "position": [
+        960,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Keep posts from the lookback window, drop duplicates across sources,\n// and score how much \"pain\" each one signals. Posts already stored in the\n// radar_posts data table are skipped by the next-but-one node.\nconst cfg = $('Settings').first().json;\nconst cutoff = Date.now() - cfg.lookbackHours * 3600 * 1000;\nconst PAIN = /\\b(bug|broken|break[s]?|crash\\w*|fail\\w*|error\\w*|not working|doesn'?t work|can'?t|cannot|stuck|regression|timeout|time[sd] out|500|403|404|lost|missing|wrong|since (the )?update|after upgrad\\w*)\\b/gi;\n\nconst items = $input.all().map(i => i.json);\nconst sourceErrors = items.filter(j => j._sourceError);\nconst ids = new Set();\nconst fresh = [];\nfor (const j of items) {\n  if (!j.id || j._sourceError) continue;\n  if (ids.has(j.id)) continue;\n  if (new Date(j.createdAt).getTime() < cutoff) continue;\n  ids.add(j.id);\n  const hits = ((j.title + ' ' + j.body).match(PAIN) || []).length;\n  fresh.push({ ...j, painScore: hits * 2 + j.reactions + j.comments });\n}\nfresh.sort((a, b) => b.painScore - a.painScore);\n\nif (sourceErrors.length >= cfg.sourceCount) {\n  return [{ json: { _allFailed: true, errors: sourceErrors.map(e => e.source + ': ' + e.error) } }];\n}\nif (!fresh.length) {\n  return [{ json: { _empty: true, sourceErrors: sourceErrors.map(e => e.source + ': ' + e.error) } }];\n}\nconst warn = sourceErrors.map(e => e.source + ': ' + e.error);\nreturn fresh.map(j => ({ json: { ...j, _sourceWarnings: warn } }));"
+      },
+      "id": "678e5bc7-1584-4980-a657-4cd61f169638",
+      "name": "Fresh, deduped, pain-scored",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "c3ba73ab-4ce9-4c80-81a1-763a5bffb6f6",
+              "leftValue": "={{ $json._allFailed === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "b864a086-5bbe-4426-84f4-bebcdf7611bb",
+      "name": "All sources down?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1440,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "errorMessage": "={{ 'Every source failed: ' + $json.errors.join(' | ') }}"
+      },
+      "id": "39db3f9d-4837-4975-88be-76a3042bc278",
+      "name": "Stop: alert error workflow",
+      "type": "n8n-nodes-base.stopAndError",
+      "typeVersion": 1,
+      "position": [
+        1680,
+        240
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "a0a7275c-aa3e-421c-acf1-908a1bf75c34",
+              "leftValue": "={{ $json._empty !== true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "f8a92943-27f4-4d52-aaab-7fd25b32bdb4",
+      "name": "Anything new?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1680,
+        480
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "034682ff-0ab7-474f-bece-1f7526be0c77",
+      "name": "Quiet day, nothing to send",
+      "type": "n8n-nodes-base.noOp",
+      "typeVersion": 1,
+      "position": [
+        1920,
+        660
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "rowNotExists",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_posts"
+        },
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "postId",
+              "keyValue": "={{ $json.id }}"
+            }
+          ]
+        }
+      },
+      "id": "bf3945d0-76b3-472a-b047-47b42b2339a5",
+      "name": "Skip posts seen before",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        1920,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "maxItems": "={{ $('Settings').first().json.maxPosts }}"
+      },
+      "id": "3600d9a6-3a7c-403e-9460-a726cabf292e",
+      "name": "Top N by pain",
+      "type": "n8n-nodes-base.limit",
+      "typeVersion": 1,
+      "position": [
+        2160,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Settings').first().json;\nconst issue = $json;\nconst system = `You triage posts from users of n8n, the workflow automation platform.\nReturn ONLY one JSON object, no prose, with these keys:\n- is_complaint: boolean (the user reports a problem or frustration)\n- category: \"bug\" | \"feature_request\" | \"docs_gap\" | \"question\" | \"praise\" | \"other\"\n- severity: \"S1\" (data loss, security, production down for many) | \"S2\" (core feature broken, no workaround) | \"S3\" (broken with workaround, or one node) | \"S4\" (minor, cosmetic or a how-to question)\n- affected_area: the node name or area, e.g. \"Execution engine\", \"Editor UI\", \"Credentials\", \"AI Agent\", \"Self-hosting\", \"Source control\", \"Google Sheets node\"\n- enterprise_relevant: boolean (SSO, source control, environments, secrets, multi-instance, audit, scaling, queue mode)\n- summary: one plain-English sentence\n- user_impact: one sentence on what the user cannot do\n- repro_quality: \"good\" | \"partial\" | \"none\"\n- needs_fix: boolean (true only for a likely product bug in n8n itself)\n- fix_hypothesis: short guess at the cause, or \"\"\n- suggested_labels: array of short strings\nUse only what the post says. Do not invent versions, logs or facts.`;\nconst user = `Source: ${issue.source}\nTitle: ${issue.title}\nLabels: ${(issue.labels || []).join(', ') || 'none'}\nURL: ${issue.url}\n\n${issue.body || '(no body)'}`;\nreturn { json: { issue, requestBody: {\n  model: cfg.triageModel,\n  max_tokens: 800,\n  system,\n  messages: [{ role: 'user', content: user }],\n} } };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "b20c25f0-b177-4845-9b09-8a3ef01584bb",
+      "name": "Build triage request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2400,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 3,
+              "batchInterval": 1500
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "id": "a36765b7-762e-4375-b73b-84cf0271999f",
+      "name": "Claude: triage",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2640,
+        400
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "// Parse Claude's JSON. If the API call failed or the JSON is broken, keep the post\n// and flag it, so nothing silently disappears from the digest.\nconst issue = $('Build triage request').item.json.issue;\nif ($json.error) {\n  return { json: { ...issue, triage: { failed: true, error: String($json.error.message || $json.error) } } };\n}\nconst raw = ($json.content && $json.content[0] && $json.content[0].text) || '';\nlet triage;\ntry {\n  const m = raw.match(/\\{[\\s\\S]*\\}/);\n  triage = JSON.parse(m ? m[0] : raw);\n} catch (e) {\n  triage = { failed: true, error: 'Could not parse triage JSON', raw: raw.slice(0, 300) };\n}\nreturn { json: { ...issue, triage } };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "e47dfd5b-82a0-4265-aa76-7503645aa5a9",
+      "name": "Parse triage",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2880,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "loose",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "bed7b151-20d1-468d-be83-2bd91d957910",
+              "leftValue": "={{ $json.triage.needs_fix === true && ['S1','S2'].includes($json.triage.severity) }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      },
+      "id": "bcdf55d0-126e-461b-b9ab-c0272a79dab2",
+      "name": "Bug worth fixing?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        3120,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const cfg = $('Settings').first().json;\nconst i = $json;\nconst system = `You are a senior maintainer of the open-source repository n8n-io/n8n (TypeScript monorepo).\nFor the bug below, prepare a fix plan that a developer will run with Claude Code in a local clone.\nReturn ONLY one JSON object with keys:\n- root_cause_hypothesis: string\n- likely_files: array of repo paths you expect to touch (these are guesses; say so in the hypothesis if unsure)\n- fix_steps: array of short strings\n- test_plan: array of short strings\n- risk: \"low\" | \"medium\" | \"high\"\n- claude_code_prompt: a ready-to-paste prompt for Claude Code. It must ask to: read the issue, reproduce it with a failing test first, make the smallest fix, run that package's tests and lint, and stop before pushing or opening a PR.\n- reply_draft: a short, friendly reply to the reporter (thank them, confirm or ask for missing repro details). It is a DRAFT a human reviews; never claim a fix has shipped.`;\nconst user = `Issue: ${i.title}\nURL: ${i.url}\nTriage: ${JSON.stringify(i.triage)}\n\n${i.body || ''}`;\nreturn { json: { item: i, requestBody: {\n  model: cfg.fixModel,\n  max_tokens: 2000,\n  system,\n  messages: [{ role: 'user', content: user }],\n} } };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "4bb90b5e-4b97-46f3-a14e-aee38786c9cd",
+      "name": "Build fix request",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3360,
+        260
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.anthropic.com/v1/messages",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "anthropic-version",
+              "value": "2023-06-01"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json.requestBody) }}",
+        "options": {
+          "batching": {
+            "batch": {
+              "batchSize": 3,
+              "batchInterval": 1500
+            }
+          },
+          "timeout": 120000
+        }
+      },
+      "id": "3e8fc13b-c7c3-4d18-8bc9-38927c2f2183",
+      "name": "Claude: fix plan",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3600,
+        260
+      ],
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "jsCode": "const item = $('Build fix request').item.json.item;\nif ($json.error) {\n  return { json: { ...item, fix: { failed: true, error: String($json.error.message || $json.error) } } };\n}\nconst raw = ($json.content && $json.content[0] && $json.content[0].text) || '';\nlet fix;\ntry {\n  const m = raw.match(/\\{[\\s\\S]*\\}/);\n  fix = JSON.parse(m ? m[0] : raw);\n} catch (e) {\n  fix = { failed: true, error: 'Could not parse fix JSON', raw: raw.slice(0, 300) };\n}\nif (fix.claude_code_prompt) {\n  // One command to paste in a terminal inside a clone of n8n-io/n8n.\n  const p = `Fix GitHub issue ${item.url}\\n\\n${fix.claude_code_prompt}`;\n  fix.claude_command = `cd n8n && git switch -c fix/${item.id} && claude ` + JSON.stringify(p);\n}\nreturn { json: { ...item, fix } };",
+        "mode": "runOnceForEachItem"
+      },
+      "id": "329f1a15-b4a3-49c4-9588-d4fc47ed5853",
+      "name": "Parse fix draft",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        3840,
+        260
+      ]
+    },
+    {
+      "parameters": {},
+      "id": "f8bb1f37-3566-4c7d-aad9-d08ae04b0e08",
+      "name": "Collect results",
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.1,
+      "position": [
+        4080,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// One row per triaged post for the radar_posts data table.\n// Each fix draft gets a one-time approval token for the dashboard / email button.\nconst triaged = $('Parse triage').all().map(i => i.json);\nlet fixes = [];\ntry { fixes = $('Parse fix draft').all().map(i => i.json); } catch (e) { /* no fix drafts this run */ }\nconst fixById = Object.fromEntries(fixes.map(f => [f.id, f.fix]));\nconst token = () => Array.from({ length: 4 }, () => Math.random().toString(36).slice(2, 10)).join('');\nconst day = $now.toFormat('yyyy-MM-dd');\n\nreturn triaged.map(t => {\n  const tr = t.triage || {};\n  const f = fixById[t.id];\n  const hasFix = !!(f && !f.failed);\n  return { json: {\n    postId: t.id,\n    day,\n    source: t.source,\n    title: String(t.title || '').slice(0, 300),\n    url: t.url,\n    category: tr.failed ? 'untriaged' : (tr.category || 'other'),\n    severity: tr.severity || '',\n    area: tr.affected_area || '',\n    enterprise: !!tr.enterprise_relevant,\n    complaint: !!tr.is_complaint,\n    painScore: t.painScore || 0,\n    summary: tr.failed ? ('Not triaged: ' + tr.error) : (tr.summary || ''),\n    impact: tr.user_impact || '',\n    fixStatus: hasFix ? 'drafted' : (f ? 'draft_failed' : 'none'),\n    fixPlan: hasFix ? JSON.stringify({ cause: f.root_cause_hypothesis, files: f.likely_files, steps: f.fix_steps,\n      tests: f.test_plan, risk: f.risk, reply: f.reply_draft }) : '',\n    claudePrompt: hasFix ? String(f.claude_code_prompt || '') : '',\n    claudeCommand: hasFix ? String(f.claude_command || '') : '',\n    approveToken: hasFix ? token() : '',\n    runUrl: '',\n  } };\n});"
+      },
+      "id": "4d89ba77-98a3-4faa-b0be-c5172e63e32e",
+      "name": "Prepare rows",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4320,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "resource": "row",
+        "operation": "upsert",
+        "dataTableId": {
+          "__rl": true,
+          "mode": "name",
+          "value": "radar_posts"
+        },
+        "matchType": "allConditions",
+        "filters": {
+          "conditions": [
+            {
+              "keyName": "postId",
+              "condition": "eq",
+              "keyValue": "={{ $json.postId }}"
+            }
+          ]
+        },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": [],
+          "attemptToConvertTypes": false,
+          "convertFieldsToString": false
+        },
+        "options": {}
+      },
+      "id": "a1ccd082-90aa-4fb1-89e9-9f64f17576e7",
+      "name": "Save to radar_posts",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        4560,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Build one HTML email from this run. The dashboard has the full picture.\nconst cfg = $('Settings').first().json;\nconst rows = $('Prepare rows').all().map(i => i.json);\nconst warnings = ($('Parse triage').first().json._sourceWarnings) || [];\nconst esc = (s) => String(s == null ? '' : s).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');\nconst sevRank = { S1: 1, S2: 2, S3: 3, S4: 4 };\nconst base = cfg.baseUrl.replace(/\\/$/, '');\nconst dash = `${base}/webhook/radar`;\n\nconst complaints = rows.filter(r => r.complaint);\nconst fixes = rows.filter(r => r.fixStatus === 'drafted');\nconst untriaged = rows.filter(r => r.category === 'untriaged');\nconst areas = {};\nfor (const r of complaints) areas[r.area || 'Unknown'] = (areas[r.area || 'Unknown'] || 0) + 1;\nconst topAreas = Object.entries(areas).sort((a, b) => b[1] - a[1]).slice(0, 5);\n\nconst line = (r) => `<li><b>[${esc(r.severity || '?')}] ${esc(r.category)}</b> · ${esc(r.area)}${r.enterprise ? ' · 🏢' : ''}<br>\n<a href=\"${esc(r.url)}\">${esc(r.title)}</a> <small>(${esc(r.source)})</small><br>${esc(r.summary)}</li>`;\nconst fixLine = (r) => {\n  const p = JSON.parse(r.fixPlan || '{}');\n  const approve = `${base}/webhook/radar/approve?id=${encodeURIComponent(r.postId)}&token=${r.approveToken}`;\n  return `<li style=\"margin-bottom:14px\"><b>[${esc(r.severity)}] <a href=\"${esc(r.url)}\">${esc(r.title)}</a></b><br>\n  <b>Likely cause:</b> ${esc(p.cause)} <small>(risk: ${esc(p.risk)})</small><br>\n  <a href=\"${approve}\" style=\"display:inline-block;margin-top:6px;padding:6px 12px;background:#9B1B7E;color:#fff;border-radius:6px;text-decoration:none\">Review &amp; approve fix →</a>\n  <small> opens a confirm page; nothing runs until you press Approve there</small></li>`;\n};\n\nconst date = $now.toFormat('yyyy-MM-dd');\nconst html = `<div style=\"font-family:Inter,Arial,sans-serif;max-width:760px\">\n<h2>n8n builder pain radar · ${date}</h2>\n<p><b>${rows.length}</b> new posts · <b>${complaints.length}</b> complaints · <b>${fixes.length}</b> fixes waiting for approval · <b>${untriaged.length}</b> not triaged</p>\n<p><a href=\"${dash}\">Open the dashboard →</a></p>\n${topAreas.length ? `<p><b>Where builders hurt most today:</b> ${topAreas.map(([a, n]) => `${esc(a)} (${n})`).join(' · ')}</p>` : ''}\n${warnings.length ? `<p style=\"color:#b60\"><b>Source warnings:</b> ${esc(warnings.join(' | '))}</p>` : ''}\n<h3>🔥 Fixes waiting for your approval</h3><ul>${fixes.map(fixLine).join('') || '<li>None today</li>'}</ul>\n<h3>🏢 Enterprise-relevant</h3><ul>${rows.filter(r => r.enterprise).map(line).join('') || '<li>None today</li>'}</ul>\n<h3>📋 Everything else</h3><ul>${rows.filter(r => !r.enterprise && r.fixStatus !== 'drafted' && r.category !== 'untriaged')\n  .sort((a, b) => (sevRank[a.severity] || 9) - (sevRank[b.severity] || 9)).map(line).join('') || '<li>None</li>'}</ul>\n${untriaged.length ? `<h3>⚠️ Not triaged (check by hand)</h3><ul>${untriaged.map(line).join('')}</ul>` : ''}\n<p><small>Drafts only: nothing is posted to GitHub or the forum. Claude Code runs only after you approve, in your private repo, and never pushes or opens a PR.</small></p></div>`;\n\nreturn [{ json: {\n  to: cfg.digestTo,\n  subject: `n8n pain radar ${date}: ${complaints.length} complaints, ${fixes.length} fixes to approve`,\n  html,\n} }];"
+      },
+      "id": "671ae5d0-210b-438a-8370-9175965c4b86",
+      "name": "Build digest",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        4800,
+        420
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "={{ $json.to }}",
+        "toEmail": "={{ $json.to }}",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "67321a7d-a407-44b4-b0ea-465b9404a765",
+      "name": "Email the digest",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        5040,
+        420
+      ],
+      "webhookId": "b442ed06-7532-44ee-ae78-e0844e593f61",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    },
+    {
+      "parameters": {
+        "content": "## 1 · Listen\nNew GitHub issues on **n8n-io/n8n** + new forum posts (Questions, Feature requests). Each source retries 3× and the run continues if one fails.",
+        "height": 160,
+        "width": 520,
+        "color": 4
+      },
+      "id": "73a58ba6-f476-4ef0-bb51-04ad71feebbb",
+      "name": "N1",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        440,
+        0
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 2 · Guard\nDedupe, last 24 h, pain score. All sources down → stop + alert. Nothing new → quiet exit. Posts already in the **radar_posts** data table are skipped.",
+        "height": 160,
+        "width": 940,
+        "color": 3
+      },
+      "id": "439e87b2-e195-4cad-b7f7-f3817cdf71ef",
+      "name": "N2",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        1160,
+        120
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 3 · Triage with Claude\nCategory, severity S1–S4, affected node, enterprise relevance. API errors and bad JSON are flagged, never dropped.",
+        "height": 150,
+        "width": 700,
+        "color": 6
+      },
+      "id": "b53831cc-4b2f-4874-a1af-bc67d5ee39f9",
+      "name": "N3",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        2360,
+        580
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 4 · Offer a fix\nS1/S2 bugs get a fix plan, a **Claude Code** prompt and a one-time approval link. Nothing runs or posts without a human.",
+        "height": 160,
+        "width": 700,
+        "color": 5
+      },
+      "id": "326bb49f-0d84-4db0-a51a-c6eae7f2e7b9",
+      "name": "N4",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        3320,
+        60
+      ]
+    },
+    {
+      "parameters": {
+        "content": "## 5 · Store + report\nUpsert into the **radar_posts** data table (feeds the dashboard), then one digest email with approve buttons.",
+        "height": 150,
+        "width": 940,
+        "color": 7
+      },
+      "id": "cd1803e3-d7f9-483e-8e12-7fe6d7238aaf",
+      "name": "N5",
+      "type": "n8n-nodes-base.stickyNote",
+      "typeVersion": 1,
+      "position": [
+        4280,
+        600
+      ]
+    }
+  ],
+  "connections": {
+    "Every morning 07:00": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Test run": {
+      "main": [
+        [
+          {
+            "node": "Settings",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Settings": {
+      "main": [
+        [
+          {
+            "node": "GitHub: new issues",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Forum: Questions",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Forum: Feature requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "GitHub: new issues": {
+      "main": [
+        [
+          {
+            "node": "Normalize GitHub",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forum: Questions": {
+      "main": [
+        [
+          {
+            "node": "Normalize forum",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Forum: Feature requests": {
+      "main": [
+        [
+          {
+            "node": "Normalize requests",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize GitHub": {
+      "main": [
+        [
+          {
+            "node": "Combine sources",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize forum": {
+      "main": [
+        [
+          {
+            "node": "Combine sources",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Normalize requests": {
+      "main": [
+        [
+          {
+            "node": "Combine sources",
+            "type": "main",
+            "index": 2
+          }
+        ]
+      ]
+    },
+    "Combine sources": {
+      "main": [
+        [
+          {
+            "node": "Fresh, deduped, pain-scored",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Fresh, deduped, pain-scored": {
+      "main": [
+        [
+          {
+            "node": "All sources down?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "All sources down?": {
+      "main": [
+        [
+          {
+            "node": "Stop: alert error workflow",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Anything new?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Anything new?": {
+      "main": [
+        [
+          {
+            "node": "Skip posts seen before",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Quiet day, nothing to send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Skip posts seen before": {
+      "main": [
+        [
+          {
+            "node": "Top N by pain",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Top N by pain": {
+      "main": [
+        [
+          {
+            "node": "Build triage request",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build triage request": {
+      "main": [
+        [
+          {
+            "node": "Claude: triage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude: triage": {
+      "main": [
+        [
+          {
+            "node": "Parse triage",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse triage": {
+      "main": [
+        [
+          {
+            "node": "Bug worth fixing?",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Bug worth fixing?": {
+      "main": [
+        [
+          {
+            "node": "Build fix request",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Build fix request": {
+      "main": [
+        [
+          {
+            "node": "Claude: fix plan",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claude: fix plan": {
+      "main": [
+        [
+          {
+            "node": "Parse fix draft",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse fix draft": {
+      "main": [
+        [
+          {
+            "node": "Collect results",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Collect results": {
+      "main": [
+        [
+          {
+            "node": "Prepare rows",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Prepare rows": {
+      "main": [
+        [
+          {
+            "node": "Save to radar_posts",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save to radar_posts": {
+      "main": [
+        [
+          {
+            "node": "Build digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build digest": {
+      "main": [
+        [
+          {
+            "node": "Email the digest",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Europe/Brussels"
+  },
+  "pinData": {},
+  "tags": []
+}

@@ -1,0 +1,84 @@
+{
+  "name": "Radar – error alert",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "df23d8a0-5f41-462e-aabf-50d9c56bb4a2",
+      "name": "When a radar workflow fails",
+      "type": "n8n-nodes-base.errorTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "const e = $json;\nconst wf = (e.workflow && e.workflow.name) || 'workflow';\nconst ex = e.execution || {};\nconst err = ex.error || e.trigger && e.trigger.error || {};\nreturn [{ json: {\n  subject: `⚠️ ${wf} failed`,\n  html: `<p><b>${wf}</b> failed at node <b>${ex.lastNodeExecuted || '?'}</b>.</p>\n<p>${String(err.message || 'Unknown error').replace(/</g, '&lt;')}</p>\n${ex.url ? `<p><a href=\"${ex.url}\">Open the failed execution</a></p>` : ''}\n<p>Retries already ran. Common causes: GitHub rate limit, the forum feed being down, or an expired API key.</p>`,\n} }];"
+      },
+      "id": "05aa58a4-79a5-4e43-88aa-7a0ad6b36b09",
+      "name": "Format alert",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "fromEmail": "you@example.com",
+        "toEmail": "you@example.com",
+        "subject": "={{ $json.subject }}",
+        "emailFormat": "html",
+        "html": "={{ $json.html }}",
+        "options": {}
+      },
+      "id": "5e2d391f-1993-4011-a511-746d5e97b20e",
+      "name": "Email the alert",
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        480,
+        300
+      ],
+      "webhookId": "f4b29237-7b4f-4541-bf0f-07880129be62",
+      "retryOnFail": true,
+      "maxTries": 3,
+      "waitBetweenTries": 5000,
+      "onError": "continueRegularOutput"
+    }
+  ],
+  "connections": {
+    "When a radar workflow fails": {
+      "main": [
+        [
+          {
+            "node": "Format alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Format alert": {
+      "main": [
+        [
+          {
+            "node": "Email the alert",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveManualExecutions": true,
+    "timezone": "Europe/Brussels"
+  },
+  "pinData": {},
+  "tags": []
+}

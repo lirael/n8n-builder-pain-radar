@@ -1,0 +1,101 @@
+# Starts only when you press "Approve" in the radar (workflow_dispatch from n8n).
+# Claude Code drafts a fix on a fresh, throwaway checkout of n8n-io/n8n.
+# It cannot push, comment or open a PR: the job token is read-only and the result is a patch artifact you review.
+name: Radar fix
+run-name: Radar fix ${{ inputs.post_id }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      post_id:
+        description: Radar post id
+        required: true
+      issue_url:
+        description: Issue URL
+        required: true
+      prompt:
+        description: Claude Code prompt from the radar
+        required: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: radar-fix-${{ inputs.post_id }}
+  cancel-in-progress: false
+
+jobs:
+  fix:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Check out n8n (upstream, read-only)
+        uses: actions/checkout@v4
+        with:
+          repository: n8n-io/n8n
+          path: n8n
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up pnpm (version from n8n's package.json)
+        uses: pnpm/action-setup@v4
+        with:
+          package_json_file: n8n/package.json
+
+      - name: Set up Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: "26"   # n8n's package.json asks for Node >= 26
+
+      - name: Install dependencies
+        working-directory: n8n
+        run: pnpm install --frozen-lockfile
+
+      - name: Install Claude Code
+        run: npm install -g @anthropic-ai/claude-code
+
+      - name: Claude Code drafts the fix (no push, no PR)
+        working-directory: n8n
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          ISSUE_URL: ${{ inputs.issue_url }}
+          RADAR_PROMPT: ${{ inputs.prompt }}
+        run: |
+          # Inputs go through env vars, never pasted into the script, so issue text can't inject shell commands.
+          {
+            echo "You are working in a fresh clone of n8n-io/n8n for this issue: $ISSUE_URL"
+            echo
+            echo "$RADAR_PROMPT"
+            echo
+            echo "Rules: write a failing test first, then the smallest fix, then run only the affected package's tests and lint."
+            echo "Do not commit, push, open pull requests or post comments. Finish with a short summary: cause, change, test results, open questions."
+          } > /tmp/prompt.txt
+          claude -p "$(cat /tmp/prompt.txt)" \
+            --permission-mode acceptEdits \
+            --allowedTools "Read,Edit,Write,Glob,Grep,Bash(pnpm:*),Bash(git diff:*),Bash(git status:*)" \
+            --max-turns 60 \
+            | tee ../claude-summary.md
+
+      - name: Save the patch
+        if: always()
+        working-directory: n8n
+        env:
+          POST_ID: ${{ inputs.post_id }}
+          ISSUE_URL: ${{ inputs.issue_url }}
+        run: |
+          git add -A
+          git diff --cached > ../fix.patch
+          echo "## Radar fix $POST_ID" >> "$GITHUB_STEP_SUMMARY"
+          echo "Issue: $ISSUE_URL" >> "$GITHUB_STEP_SUMMARY"
+          echo "Changed lines: $(wc -l < ../fix.patch)" >> "$GITHUB_STEP_SUMMARY"
+          echo '```' >> "$GITHUB_STEP_SUMMARY"; head -c 20000 ../claude-summary.md >> "$GITHUB_STEP_SUMMARY" || true; echo '```' >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload patch and summary for review
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: radar-fix-${{ github.run_id }}
+          path: |
+            fix.patch
+            claude-summary.md
+          retention-days: 14
