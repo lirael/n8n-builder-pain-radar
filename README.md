@@ -1,0 +1,117 @@
+# n8n builder pain radar
+
+**Where do n8n builders get stuck today, and what should we fix first?**
+
+A small product-feedback system built entirely in n8n. Every morning it reads new GitHub issues on [n8n-io/n8n](https://github.com/n8n-io/n8n) and new posts in the [n8n community forum](https://community.n8n.io). Claude triages every post, and serious bugs get a fix plan that a human can approve with one click. A dashboard served by n8n itself shows where users hurt most and how that changes week to week.
+
+![Dashboard](docs/screenshots/dashboard.png)
+<!-- Screenshot placeholders: add docs/screenshots/dashboard.png, daily-scan.png and approve.png -->
+
+## What it does
+
+| | |
+|---|---|
+| 🛰️ **Listen** | New GitHub issues plus forum *Questions* and *Feature requests*. Each source retries and the run carries on if one is down. |
+| 🧹 **Guard** | Dedupes across sources and earlier runs, keeps the last 24 h and ranks posts by a simple "pain score". |
+| 🏷️ **Triage** | Claude assigns category, severity (S1–S4), the affected node or area, enterprise relevance and repro quality. |
+| 🛠️ **Offer a fix** | For S1/S2 bugs: likely cause, files to check, test plan, a reply draft and a ready-to-run **Claude Code** prompt. |
+| ✅ **Approve** | One click opens a confirm page. Only the second click starts a GitHub Action in a *private* repo, where Claude Code writes a failing test and a fix and returns a patch to review. |
+| 📊 **Dashboard** | KPIs with week-over-week change, a 14-day trend, severity, top pain areas, weekly themes, the fix queue and triage quality. Served by n8n at `/webhook/radar`. |
+| 🗓️ **Weekly themes** | Claude names the themes, and the code counts the posts, so the trend numbers are real. |
+| 🎯 **Triage eval** | You hand-label ~20 posts, and it reports agreement, Cohen's κ and severity match. |
+| 🚨 **Error handling** | Retries, partial-failure tolerance, an explicit "all sources down" stop, a quiet-day exit and a separate error-alert workflow. Failed triage is flagged, never dropped. |
+
+## How it fits together
+
+```mermaid
+flowchart LR
+  subgraph Sources
+    GH[GitHub issues<br/>n8n-io/n8n]
+    FQ[Forum: Questions]
+    FR[Forum: Feature requests]
+  end
+  GH & FQ & FR --> G[Dedupe + pain score]
+  G --> T[Claude: triage]
+  T -->|S1/S2 bug| F[Claude: fix plan]
+  T --> DT[(n8n Data Tables)]
+  F --> DT
+  DT --> D[Dashboard<br/>/webhook/radar]
+  DT --> E[Daily digest email]
+  D -->|Review & approve| A{Confirm page<br/>one-time token}
+  A -->|POST approve| GA[GitHub Action<br/>private repo]
+  GA --> CC[Claude Code:<br/>failing test → fix → tests]
+  CC --> P[fix.patch artifact]
+  P -.status every 10 min.-> DT
+  DT --> W[Weekly themes]
+  DT --> V[Triage eval vs human labels]
+```
+
+## Safety by design
+
+The radar never acts in public on its own.
+
+- **Nothing is posted** to GitHub or the forum. Replies to reporters are drafts for a human.
+- **A human approves every agent run.** The email and dashboard link only opens a confirm page (mail scanners open links). The run starts only on the POST, with a one-time token that is cleared after use.
+- **Claude Code can't push.** The Action's token is read-only, it runs on a throwaway checkout, and the only output is a patch and summary artifact in a private repo. Opening a PR upstream is a separate, manual decision.
+- **No prompt injection into the shell.** Issue text reaches the Action through environment variables, never pasted into the script, and Claude Code only gets a narrow tool allowlist.
+- **Secrets stay local.** API keys live in n8n credentials and `.env`, which is git-ignored. The dashboard sits behind Basic Auth, and the self-hosted n8n listens on `127.0.0.1` only.
+
+## Repository layout
+
+```
+workflows/              six n8n workflows to import
+  radar-0-setup-tables.json             creates the 3 data tables (run once)
+  radar-1-daily-scan.json               07:00 collect → triage → fix plans → store → digest
+  radar-2-dashboard-and-approvals.json  dashboard, approve pages, fix-run status sync
+  radar-3-weekly-themes.json            Mondays: themes, this week vs last
+  radar-4-triage-eval.json              your labels vs Claude's
+  radar-error-alert.json                emails you when any of them fails
+self-host/              docker-compose (n8n + Postgres) and .env.example
+github-fixes-repo/      the Claude Code GitHub Action for your private fixes repo
+previews/               static HTML previews of the dashboard, approve page and emails (test data)
+GUIDE – build, run and screenshot.md    full step-by-step setup
+```
+
+## Quickstart (macOS, self-hosted)
+
+You need Docker Desktop (engine 23 or newer), an Anthropic API key, and optionally an SMTP account and a GitHub token for the fix runs.
+
+```
+mkdir -p ~/n8n-radar
+cp self-host/docker-compose.yml ~/n8n-radar/
+cp self-host/.env.example ~/n8n-radar/.env
+```
+
+Edit `~/n8n-radar/.env`. For the encryption key, run `/usr/bin/openssl rand -hex 32` and paste the result. Then:
+
+```
+cd ~/n8n-radar
+docker compose up -d
+```
+
+Open http://localhost:5678, then:
+
+1. Import the six files in `workflows/`.
+2. Run **Radar 0** once.
+3. Add your credentials and fill in the *Settings* nodes.
+4. Activate the workflows.
+
+The dashboard is at http://localhost:5678/webhook/radar. Every step, with screenshots advice and troubleshooting, is in the [setup guide](GUIDE%20%E2%80%93%20build%2C%20run%20and%20screenshot.md). It also works on n8n Cloud: use your cloud URL instead of localhost.
+
+## Why I built this
+
+I use n8n myself, and I wanted to build something real with it rather than a hello-world. I spent years in regulated medical software, where every release had to be traceable and reversible and nothing reached users without review. This project brings that habit to AI agents: let them do the tedious work of reading, sorting and drafting, and keep a human in charge of anything that leaves the building. It's also how I like to work as a product person: start from what users actually say, measure it honestly, and check that the AI is right before trusting it.
+
+## Built with
+
+[n8n](https://n8n.io) (Webhook, Data Tables, HTTP Request, Code, Schedule, Error Trigger) · [Claude](https://www.anthropic.com/claude) (Haiku for triage, Sonnet for fix plans and themes) · [Claude Code](https://docs.anthropic.com/en/docs/claude-code) in GitHub Actions · Postgres · Docker
+
+Model names are set in each workflow's *Settings* node, so you can switch them without touching the logic.
+
+## License
+
+[MIT](LICENSE) © 2026 Olena Pastushenko. You may use, change and share it; please keep the copyright notice.
+
+---
+
+Made by [Olena Pastushenko](https://olena.studio).
