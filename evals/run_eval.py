@@ -88,7 +88,7 @@ def triage(item, post, system, model, key):
     r = http_json("https://api.anthropic.com/v1/messages",
                   {"x-api-key": key, "anthropic-version": "2023-06-01", "content-type": "application/json"},
                   data=body, timeout=120)
-    raw = r["content"][0]["text"]
+    raw = "".join(c.get("text", "") for c in r.get("content", []) if c.get("type") == "text")  # skip thinking blocks
     m = re.search(r"\{[\s\S]*\}", raw)
     return json.loads(m.group(0) if m else raw)
 

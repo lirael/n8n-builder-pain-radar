@@ -109,8 +109,8 @@
       "parameters": {
         "method": "POST",
         "url": "https://api.anthropic.com/v1/messages",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -148,7 +148,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const prep = $('Compare weeks').first().json;\nconst pct = (a, b) => b ? Math.round((a - b) / b * 100) : null;\nconst res = $input.first().json;\nlet out = null;\nif (!res.error) {\n  const raw = (res.content && res.content[0] && res.content[0].text) || '';\n  try { const m = raw.match(/\\{[\\s\\S]*\\}/); out = JSON.parse(m ? m[0] : raw); } catch (e) { out = null; }\n}\nlet themes, headline;\nif (out && Array.isArray(out.themes)) {\n  themes = out.themes.map(t => {\n    const tw = (t.this_week || []).filter(id => prep.idMap[id]);\n    const lw = (t.last_week || []).filter(id => prep.idMap[id]);\n    return { name: t.name, description: t.description, enterprise: !!t.enterprise, action: t.action,\n      thisWeek: tw.length, lastWeek: lw.length, change: lw.length ? pct(tw.length, lw.length) : null,\n      examples: tw.slice(0, 3).map(id => prep.idMap[id]) };\n  }).filter(t => t.thisWeek > 0).sort((a, b) => b.thisWeek - a.thisWeek);\n  headline = out.headline + (out.watch_out ? ' Watch: ' + out.watch_out : '');\n} else {\n  themes = [];\n  headline = 'Claude was unavailable this week, so only the numbers are shown.';\n}\nreturn [{ json: {\n  week: prep.week,\n  headline: String(headline).slice(0, 600),\n  themes: JSON.stringify(themes),\n  stats: JSON.stringify(prep.counts),\n} }];"
+        "jsCode": "const prep = $('Compare weeks').first().json;\nconst pct = (a, b) => b ? Math.round((a - b) / b * 100) : null;\nconst res = $input.first().json;\nlet out = null;\nif (!res.error) {\n  const raw = ((res.content || []).filter(c => c.type === 'text').map(c => c.text).join('')) || '';\n  try { const m = raw.match(/\\{[\\s\\S]*\\}/); out = JSON.parse(m ? m[0] : raw); } catch (e) { out = null; }\n}\nlet themes, headline;\nif (out && Array.isArray(out.themes)) {\n  themes = out.themes.map(t => {\n    const tw = (t.this_week || []).filter(id => prep.idMap[id]);\n    const lw = (t.last_week || []).filter(id => prep.idMap[id]);\n    return { name: t.name, description: t.description, enterprise: !!t.enterprise, action: t.action,\n      thisWeek: tw.length, lastWeek: lw.length, change: lw.length ? pct(tw.length, lw.length) : null,\n      examples: tw.slice(0, 3).map(id => prep.idMap[id]) };\n  }).filter(t => t.thisWeek > 0).sort((a, b) => b.thisWeek - a.thisWeek);\n  headline = out.headline + (out.watch_out ? ' Watch: ' + out.watch_out : '');\n} else {\n  themes = [];\n  headline = 'Claude was unavailable this week, so only the numbers are shown.';\n}\nreturn [{ json: {\n  week: prep.week,\n  headline: String(headline).slice(0, 600),\n  themes: JSON.stringify(themes),\n  stats: JSON.stringify(prep.counts),\n} }];"
       },
       "id": "81d2b185-b577-4430-9f38-21b7ce616173",
       "name": "Themes with real counts",

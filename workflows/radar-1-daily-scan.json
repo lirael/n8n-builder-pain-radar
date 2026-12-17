@@ -325,29 +325,38 @@
     {
       "parameters": {
         "resource": "row",
-        "operation": "rowNotExists",
+        "operation": "get",
         "dataTableId": {
           "__rl": true,
           "mode": "name",
           "value": "radar_posts"
         },
-        "filters": {
-          "conditions": [
-            {
-              "keyName": "postId",
-              "keyValue": "={{ $json.id }}"
-            }
-          ]
-        }
+        "returnAll": true
       },
-      "id": "bf3945d0-76b3-472a-b047-47b42b2339a5",
-      "name": "Skip posts seen before",
+      "id": "9c7253a5-1d25-4a36-b8bc-0af468dcd5b1",
+      "name": "Read saved posts",
       "type": "n8n-nodes-base.dataTable",
       "typeVersion": 1.1,
       "position": [
         1920,
+        600
+      ],
+      "alwaysOutputData": true,
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Skip posts already triaged in an earlier run. Posts whose triage failed (\"untriaged\") come back\n// and are retried; the save step upserts them by postId.\nconst done = new Set($('Read saved posts').all().map(i => i.json)\n  .filter(r => r.postId && r.category && r.category !== 'untriaged').map(r => r.postId));\nreturn $('Anything new?').all().filter(i => !done.has(i.json.id));"
+      },
+      "id": "7013302f-b620-4098-aa4a-1bd35f55f0bf",
+      "name": "Skip posts seen before",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1920,
         400
-      ]
+      ],
+      "executeOnce": true
     },
     {
       "parameters": {
@@ -380,8 +389,8 @@
       "parameters": {
         "method": "POST",
         "url": "https://api.anthropic.com/v1/messages",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -419,7 +428,7 @@
     },
     {
       "parameters": {
-        "jsCode": "// Parse Claude's JSON. If the API call failed or the JSON is broken, keep the post\n// and flag it, so nothing silently disappears from the digest.\nconst issue = $('Build triage request').item.json.issue;\nif ($json.error) {\n  return { json: { ...issue, triage: { failed: true, error: String($json.error.message || $json.error) } } };\n}\nconst raw = ($json.content && $json.content[0] && $json.content[0].text) || '';\nlet triage;\ntry {\n  const m = raw.match(/\\{[\\s\\S]*\\}/);\n  triage = JSON.parse(m ? m[0] : raw);\n} catch (e) {\n  triage = { failed: true, error: 'Could not parse triage JSON', raw: raw.slice(0, 300) };\n}\nreturn { json: { ...issue, triage } };",
+        "jsCode": "// Parse Claude's JSON. If the API call failed or the JSON is broken, keep the post\n// and flag it, so nothing silently disappears from the digest.\nconst issue = $('Build triage request').item.json.issue;\nif ($json.error) {\n  return { json: { ...issue, triage: { failed: true, error: String($json.error.message || $json.error) } } };\n}\n// Models may return a thinking block first: join the text blocks only.\nconst raw = (($json.content || []).filter(c => c.type === 'text').map(c => c.text).join('')) || '';\nlet triage;\ntry {\n  const m = raw.match(/\\{[\\s\\S]*\\}/);\n  triage = JSON.parse(m ? m[0] : raw);\n} catch (e) {\n  triage = { failed: true, error: 'Could not parse triage JSON', raw: raw.slice(0, 300) };\n}\nreturn { json: { ...issue, triage } };",
         "mode": "runOnceForEachItem"
       },
       "id": "e47dfd5b-82a0-4265-aa76-7503645aa5a9",
@@ -483,8 +492,8 @@
       "parameters": {
         "method": "POST",
         "url": "https://api.anthropic.com/v1/messages",
-        "authentication": "genericCredentialType",
-        "genericAuthType": "httpHeaderAuth",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "anthropicApi",
         "sendHeaders": true,
         "headerParameters": {
           "parameters": [
@@ -522,7 +531,7 @@
     },
     {
       "parameters": {
-        "jsCode": "const item = $('Build fix request').item.json.item;\nif ($json.error) {\n  return { json: { ...item, fix: { failed: true, error: String($json.error.message || $json.error) } } };\n}\nconst raw = ($json.content && $json.content[0] && $json.content[0].text) || '';\nlet fix;\ntry {\n  const m = raw.match(/\\{[\\s\\S]*\\}/);\n  fix = JSON.parse(m ? m[0] : raw);\n} catch (e) {\n  fix = { failed: true, error: 'Could not parse fix JSON', raw: raw.slice(0, 300) };\n}\nif (fix.claude_code_prompt) {\n  // One command to paste in a terminal inside a clone of n8n-io/n8n.\n  const p = `Fix GitHub issue ${item.url}\\n\\n${fix.claude_code_prompt}`;\n  fix.claude_command = `cd n8n && git switch -c fix/${item.id} && claude ` + JSON.stringify(p);\n}\nreturn { json: { ...item, fix } };",
+        "jsCode": "const item = $('Build fix request').item.json.item;\nif ($json.error) {\n  return { json: { ...item, fix: { failed: true, error: String($json.error.message || $json.error) } } };\n}\n// Models may return a thinking block first: join the text blocks only.\nconst raw = (($json.content || []).filter(c => c.type === 'text').map(c => c.text).join('')) || '';\nlet fix;\ntry {\n  const m = raw.match(/\\{[\\s\\S]*\\}/);\n  fix = JSON.parse(m ? m[0] : raw);\n} catch (e) {\n  fix = { failed: true, error: 'Could not parse fix JSON', raw: raw.slice(0, 300) };\n}\nif (fix.claude_code_prompt) {\n  // One command to paste in a terminal inside a clone of n8n-io/n8n.\n  const p = `Fix GitHub issue ${item.url}\\n\\n${fix.claude_code_prompt}`;\n  fix.claude_command = `cd n8n && git switch -c fix/${item.id} && claude ` + JSON.stringify(p);\n}\nreturn { json: { ...item, fix } };",
         "mode": "runOnceForEachItem"
       },
       "id": "329f1a15-b4a3-49c4-9588-d4fc47ed5853",
@@ -867,7 +876,7 @@
       "main": [
         [
           {
-            "node": "Skip posts seen before",
+            "node": "Read saved posts",
             "type": "main",
             "index": 0
           }
@@ -875,6 +884,17 @@
         [
           {
             "node": "Quiet day, nothing to send",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Read saved posts": {
+      "main": [
+        [
+          {
+            "node": "Skip posts seen before",
             "type": "main",
             "index": 0
           }

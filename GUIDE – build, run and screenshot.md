@@ -74,7 +74,7 @@ This is for macOS. You don't need `sudo` or `systemctl` (that's Linux). Type eac
 
 In n8n go to **Overview → Credentials → Create**.
 
-1. **Anthropic API key:** type *Header Auth*. Name `x-api-key`, value = your key from console.anthropic.com. Save it as "Anthropic API key".
+1. **Anthropic:** type *Anthropic*. Paste your key from platform.claude.com (*API keys → Create key*, choose "use an API key") and save it as "Anthropic account".
 2. **Email (SMTP):** type *SMTP*.
    - iCloud: host `smtp.mail.me.com`, port 587, user = your iCloud email, password = an app-specific password from account.apple.com.
    - Gmail: `smtp.gmail.com`, port 465 with SSL, and an app password.
@@ -89,7 +89,7 @@ In n8n go to **Overview → Credentials → Create**.
    - In Radar 1 and Radar 3, set `digestTo` to your email (and `baseUrl` if you're not on localhost).
    - In Radar 2, set `githubRepo` in both "Settings: GitHub" nodes to `your-github-name/n8n-radar-fixes`.
 4. **Pick credentials on these nodes:**
-   - *Claude: triage*, *Claude: fix plan*, *Claude: name the themes* and *Claude: triage golden posts*: "Anthropic API key".
+   - *Claude: triage*, *Claude: fix plan*, *Claude: name the themes* and *Claude: triage golden posts*: "Anthropic account" (already selected if your credential has that name).
    - *Email …* nodes: your SMTP credential. Also put your address in *Email the alert*.
    - *Start Claude Code (GitHub Action)* and *List fix runs*: "GitHub fixes repo".
    - *Dashboard (GET /radar)*: "Radar dashboard".
@@ -140,7 +140,7 @@ Tip: hide the browser bookmarks bar, and use a clean window at about 1440 px wid
 ## If something goes red
 
 - **GitHub search 403:** you hit GitHub's rate limit (60 calls an hour without a token). Wait an hour, or add the GitHub credential to that node too.
-- **Claude 401:** the header name must be exactly `x-api-key`. **Claude 400 "model":** change the model name in the Settings node.
+- **Claude 401:** the key is wrong or revoked: paste it again in the "Anthropic account" credential. **Claude 400 "credit balance":** add credit under *Billing* in the Claude Console. **Claude 400 "model":** change the model name in the Settings node.
 - **Data table "not found":** run Radar 0 once, then re-pick the table in that node.
 - **Radar 5 fails on purpose:** read the error message. It names the metric below threshold. A few *unreachable* posts are normal (a post was deleted or GitHub rate-limited you); more than 20% fails the run.
 - **Dashboard 404:** Radar 2 isn't active. The test URL is `/webhook-test/radar`, which works only while you're testing.
