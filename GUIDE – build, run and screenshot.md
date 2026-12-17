@@ -14,11 +14,13 @@ GitHub issues + forum ──► dedupe & pain score ──► Claude triage ─�
 
 | File | What it does |
 |---|---|
-| `workflows/radar-0-setup-tables.json` | Run once: creates the 3 data tables |
+| `workflows/radar-0-setup-tables.json` | Run once: creates the 4 data tables |
 | `workflows/radar-1-daily-scan.json` | 07:00 daily: collect → dedupe → triage → fix plans → save → digest email |
 | `workflows/radar-2-dashboard-and-approvals.json` | The dashboard page, the approve-a-fix pages, and a 10-minute job that tracks fix runs |
 | `workflows/radar-3-weekly-themes.json` | Mondays 08:00: this week vs last week, themes with real counts |
 | `workflows/radar-4-triage-eval.json` | Your hand labels vs Claude: agreement, Cohen's κ, severity match |
+| `workflows/radar-5-regression-eval.json` | Mondays 07:00: the triage prompt vs the 30-post golden set, fails below threshold |
+| `evals/`, `prompts/` | `golden.jsonl`, `run_eval.py` and how the labels were made |
 | `workflows/radar-error-alert.json` | Emails you when any radar workflow fails |
 | `self-host/docker-compose.yml`, `.env.example` | n8n + Postgres on your Mac |
 | `github-fixes-repo/` | The private repo with the Claude Code GitHub Action |
@@ -79,19 +81,19 @@ In n8n go to **Overview → Credentials → Create**.
 
 ## Part C · Import and connect (about 15 min)
 
-1. **Import all six workflows.** For each, go to *Workflows → Create → ⋯ → Import from File*, then **Save**. Start with `radar-error-alert.json`.
-2. **Run "Radar 0 – setup tables"** once: open it and click **Test workflow**. Under *Overview → Data tables* you now see `radar_posts`, `radar_insights` and `radar_evals`.
+1. **Import all seven workflows.** For each, go to *Workflows → Create → ⋯ → Import from File*, then **Save**. Start with `radar-error-alert.json`.
+2. **Run "Radar 0 – setup tables"** once: open it and click **Test workflow**. Under *Overview → Data tables* you now see `radar_posts`, `radar_insights`, `radar_evals` and `radar_eval_runs`.
 3. **Fill in the Settings nodes:**
    - In Radar 1 and Radar 3, set `digestTo` to your email (and `baseUrl` if you're not on localhost).
    - In Radar 2, set `githubRepo` in both "Settings: GitHub" nodes to `your-github-name/n8n-radar-fixes`.
 4. **Pick credentials on these nodes:**
-   - *Claude: triage*, *Claude: fix plan* and *Claude: name the themes*: "Anthropic API key".
+   - *Claude: triage*, *Claude: fix plan*, *Claude: name the themes* and *Claude: triage golden posts*: "Anthropic API key".
    - *Email …* nodes: your SMTP credential. Also put your address in *Email the alert*.
    - *Start Claude Code (GitHub Action)* and *List fix runs*: "GitHub fixes repo".
    - *Dashboard (GET /radar)*: "Radar dashboard".
    - Data table nodes show `radar_posts` etc. by name. If one shows a warning, pick the table from the list.
 5. **Connect error handling:** in every radar workflow, open *⋯ → Settings → Error workflow* and choose *Radar – error alert*.
-6. **Activate** Radar 1, 2, 3 and 4 with the toggle at the top. Webhooks and schedules only work when a workflow is active.
+6. **Activate** Radar 1, 2, 3, 4 and 5 with the toggle at the top. Webhooks and schedules only work when a workflow is active.
 
 ## Part D · The private GitHub repo for fixes (about 5 min)
 
@@ -111,6 +113,7 @@ In n8n go to **Overview → Credentials → Create**.
    - Open *Data tables → radar_posts* and fill `humanCategory` (bug, feature_request, docs_gap, question, praise, other) and `humanSeverity` (S1–S4) for about 20 posts.
    - Do this **before** you read Claude's columns, and open each post's link to decide.
    - Then open Radar 4 → Test workflow. The score shows on the dashboard.
+6. **Regression eval:** open Radar 5 → Test workflow. It fetches `evals/golden.jsonl` from the public repo, triages the 30 posts with the same prompt as Radar 1, and saves the run to `radar_eval_runs`. The dashboard's *Triage regression evals* panel shows the score, the prompt version and pass or fail. If it fails, you get the error-alert email. Change `goldenUrl` in its Settings node if you use your own copy of the golden set.
 
 ## Part F · Screenshots for the n8n application
 
@@ -127,6 +130,7 @@ Tip: hide the browser bookmarks bar, and use a clean window at about 1440 px wid
 - **GitHub search 403:** you hit GitHub's rate limit (60 calls an hour without a token). Wait an hour, or add the GitHub credential to that node too.
 - **Claude 401:** the header name must be exactly `x-api-key`. **Claude 400 "model":** change the model name in the Settings node.
 - **Data table "not found":** run Radar 0 once, then re-pick the table in that node.
+- **Radar 5 fails on purpose:** read the error message. It names the metric below threshold. A few *unreachable* posts are normal (a post was deleted or GitHub rate-limited you); more than 20% fails the run.
 - **Dashboard 404:** Radar 2 isn't active. The test URL is `/webhook-test/radar`, which works only while you're testing.
 - **Approve says "dispatch failed":** check the GitHub token's repo access (Actions: write), the repo name in "Settings: GitHub", and that the workflow file is on `main`.
 - **Execution order:** all workflows are set to *v1*. Leave it that way.
@@ -137,4 +141,5 @@ Tip: hide the browser bookmarks bar, and use a clean window at about 1440 px wid
 - **Enterprise governance:** human approval before any agent runs, a one-time token, a two-step approve (GET shows, POST acts, because mail scanners open links), a read-only job token, private-repo output, and no auto-posting.
 - **Reliability:** retries everywhere, partial-source tolerance, an explicit "all sources down" stop, a separate error workflow, and failed triage flagged instead of dropped.
 - **Honest numbers:** Claude names the themes, and the code counts posts and computes week-over-week change. The eval reports agreement with Cohen's κ, not vibes.
-- **Next steps I'd take:** link duplicates to existing issues, track how often approved patches are actually merged upstream, and run the eval on every prompt change before shipping it.
+- **Evals as release discipline:** the triage prompt has a regression test. A versioned golden set in Git, a prompt version on every run, a threshold that fails CI and the n8n run, and the history on the dashboard. That's how I'd treat any AI feature in an enterprise product.
+- **Next steps I'd take:** link duplicates to existing issues, track how often approved patches are actually merged upstream, and grow the golden set from the posts the radar got wrong.

@@ -16,9 +16,9 @@ A small product-feedback system built entirely in n8n. Every morning it reads ne
 | 🏷️ **Triage** | Claude assigns category, severity (S1–S4), the affected node or area, enterprise relevance and repro quality. |
 | 🛠️ **Offer a fix** | For S1/S2 bugs: likely cause, files to check, test plan, a reply draft and a ready-to-run **Claude Code** prompt. |
 | ✅ **Approve** | One click opens a confirm page. Only the second click starts a GitHub Action in a *private* repo, where Claude Code writes a failing test and a fix and returns a patch to review. |
-| 📊 **Dashboard** | KPIs with week-over-week change, a 14-day trend, severity, top pain areas, weekly themes, the fix queue and triage quality. Served by n8n at `/webhook/radar`. |
+| 📊 **Dashboard** | KPIs with week-over-week change, a 14-day trend, severity, top pain areas, weekly themes, the fix queue, triage quality and the eval history. Served by n8n at `/webhook/radar`. |
 | 🗓️ **Weekly themes** | Claude names the themes, and the code counts the posts, so the trend numbers are real. |
-| 🎯 **Triage eval** | You hand-label ~20 posts, and it reports agreement, Cohen's κ and severity match. |
+| 🎯 **Evals** | A versioned golden set of 30 real posts guards the triage prompt: every prompt or model change is scored (agreement, Cohen's κ, severity) and fails below a threshold, in CI and in n8n. You can also hand-label live posts. |
 | 🚨 **Error handling** | Retries, partial-failure tolerance, an explicit "all sources down" stop, a quiet-day exit and a separate error-alert workflow. Failed triage is flagged, never dropped. |
 
 ## How it fits together
@@ -44,6 +44,8 @@ flowchart LR
   P -.status every 10 min.-> DT
   DT --> W[Weekly themes]
   DT --> V[Triage eval vs human labels]
+  GS[(evals/golden.jsonl<br/>30 labelled posts)] --> R[Regression eval<br/>prompt version + κ]
+  R -->|pass / fail| DT
 ```
 
 ## Safety by design
@@ -59,15 +61,19 @@ The radar never acts in public on its own.
 ## Repository layout
 
 ```
-workflows/              six n8n workflows to import
-  radar-0-setup-tables.json             creates the 3 data tables (run once)
+workflows/              seven n8n workflows to import
+  radar-0-setup-tables.json             creates the 4 data tables (run once)
   radar-1-daily-scan.json               07:00 collect → triage → fix plans → store → digest
   radar-2-dashboard-and-approvals.json  dashboard, approve pages, fix-run status sync
   radar-3-weekly-themes.json            Mondays: themes, this week vs last
   radar-4-triage-eval.json              your labels vs Claude's
+  radar-5-regression-eval.json          golden set vs the current prompt, fails below threshold
   radar-error-alert.json                emails you when any of them fails
 self-host/              docker-compose (n8n + Postgres) and .env.example
 github-fixes-repo/      the Claude Code GitHub Action for your private fixes repo
+prompts/                the triage prompt, one source of truth for evals
+evals/                  golden set, run_eval.py and how the labels were made
+.github/workflows/      eval.yml: runs the evals on every prompt change
 previews/               static HTML previews of the dashboard, approve page and emails (test data)
 GUIDE – build, run and screenshot.md    full step-by-step setup
 ```
@@ -91,12 +97,24 @@ docker compose up -d
 
 Open http://localhost:5678, then:
 
-1. Import the six files in `workflows/`.
+1. Import the seven files in `workflows/`.
 2. Run **Radar 0** once.
 3. Add your credentials and fill in the *Settings* nodes.
 4. Activate the workflows.
 
 The dashboard is at http://localhost:5678/webhook/radar. Every step, with screenshots advice and troubleshooting, is in the [setup guide](GUIDE%20%E2%80%93%20build%2C%20run%20and%20screenshot.md). It also works on n8n Cloud: use your cloud URL instead of localhost.
+
+## Evals
+
+An AI that sorts user pain is only useful if the sorting is right, and stays right when someone edits the prompt. So the triage has a regression test, like any other code.
+
+- **Golden set:** [`evals/golden.jsonl`](evals/golden.jsonl) has 30 real n8n posts (15 GitHub issues, 15 forum posts) with the expected category, severity, area and enterprise flag. Each label has a one-line rationale, and 5 posts are flagged as ambiguous. The labels are drafts that I'm reviewing one by one. [How they were made](evals/README.md#how-it-was-labelled-and-what-still-needs-doing).
+- **Regression eval:** `python3 evals/run_eval.py` runs the triage prompt from [`prompts/triage-system.txt`](prompts/triage-system.txt) over the golden set. It reports category agreement, Cohen's κ, severity exact and ±1, and enterprise agreement, and it exits with an error below the thresholds (agreement 0.80, κ 0.70, severity ±1 0.85).
+- **Versioned:** every run records a prompt version (a hash of the prompt and model) and a golden-set version, so you compare like with like.
+- **Everywhere it matters:** CI checks the scorer and the prompt on every change to the prompt, the golden set or the workflows, and runs the full eval once you add an `ANTHROPIC_API_KEY` secret. *Radar 5* runs it in n8n every Monday, and failures go to the error alert. The dashboard shows the history, with pass or fail per prompt version and the latest misses.
+- **Plus your own labels:** *Radar 4* compares Claude with labels you add to live posts, so the golden set doesn't become the only truth.
+
+Details, thresholds and how to change the prompt safely are in [evals/README.md](evals/README.md).
 
 ## Why I built this
 

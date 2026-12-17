@@ -1,3 +1,5 @@
 .env
 *.zip
 .DS_Store
+evals/.cache/
+__pycache__/

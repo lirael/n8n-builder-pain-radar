@@ -214,7 +214,90 @@
     },
     {
       "parameters": {
-        "content": "## Run me once\nCreates the three data tables the radar uses. Safe to run again: existing tables are reused.\n\n`humanCategory` and `humanSeverity` sit right after the post, so you can label before you see Claude's answer.",
+        "resource": "table",
+        "operation": "create",
+        "tableName": "radar_eval_runs",
+        "columns": {
+          "column": [
+            {
+              "name": "runAt",
+              "type": "string"
+            },
+            {
+              "name": "promptVersion",
+              "type": "string"
+            },
+            {
+              "name": "model",
+              "type": "string"
+            },
+            {
+              "name": "goldenVersion",
+              "type": "string"
+            },
+            {
+              "name": "n",
+              "type": "number"
+            },
+            {
+              "name": "unreachable",
+              "type": "number"
+            },
+            {
+              "name": "categoryAgreement",
+              "type": "number"
+            },
+            {
+              "name": "categoryAgreementClear",
+              "type": "number"
+            },
+            {
+              "name": "kappa",
+              "type": "number"
+            },
+            {
+              "name": "severityExact",
+              "type": "number"
+            },
+            {
+              "name": "severityWithinOne",
+              "type": "number"
+            },
+            {
+              "name": "enterpriseAgreement",
+              "type": "number"
+            },
+            {
+              "name": "passed",
+              "type": "boolean"
+            },
+            {
+              "name": "failures",
+              "type": "string"
+            },
+            {
+              "name": "misses",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {
+          "createIfNotExists": true
+        }
+      },
+      "id": "d7747037-6af9-4600-a4a0-c062812faa64",
+      "name": "Create radar_eval_runs",
+      "type": "n8n-nodes-base.dataTable",
+      "typeVersion": 1.1,
+      "position": [
+        960,
+        300
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "content": "## Run me once\nCreates the four data tables the radar uses. Safe to run again: existing tables are reused.\n\n`humanCategory` and `humanSeverity` sit right after the post, so you can label before you see Claude's answer.",
         "height": 200,
         "width": 700,
         "color": 4
@@ -257,6 +340,17 @@
         [
           {
             "node": "Create radar_evals",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Create radar_evals": {
+      "main": [
+        [
+          {
+            "node": "Create radar_eval_runs",
             "type": "main",
             "index": 0
           }

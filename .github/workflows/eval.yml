@@ -1,0 +1,44 @@
+# Runs when the triage prompt, the golden set or the workflows change.
+# Always: checks the scorer and that the n8n workflows use prompts/triage-system.txt.
+# With an ANTHROPIC_API_KEY repository secret: also runs the real regression eval
+# and fails the check below the thresholds. Never runs on pull requests from forks.
+name: Triage regression eval
+
+on:
+  push:
+    paths: ["prompts/**", "evals/**", "workflows/**", ".github/workflows/eval.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  eval:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Scorer self-test (no API calls)
+        run: python3 evals/run_eval.py --self-test
+      - name: Prompt in workflows matches prompts/triage-system.txt
+        run: python3 evals/run_eval.py --check-workflows
+      - name: Regression eval against the golden set
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "No ANTHROPIC_API_KEY secret: skipping the live eval."
+            exit 0
+          fi
+          python3 evals/run_eval.py
+      - name: Keep the result
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-results
+          path: evals/results/
+          if-no-files-found: ignore
