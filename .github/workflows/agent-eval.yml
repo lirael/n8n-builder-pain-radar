@@ -1,0 +1,79 @@
+# Python triage agent: unit tests on every change, and the live evals when a
+# prompt, the agent or the golden set changes.
+# The live job fails the check when a score drops below its floor or more than
+# the tolerance below evals/agent/baseline.json. It needs an ANTHROPIC_API_KEY
+# repository secret and skips itself without one. Never runs on PRs from forks.
+name: Agent eval
+
+on:
+  push:
+    paths:
+      - "agent/**"
+      - "prompts/**"
+      - "evals/**"
+      - "tests/**"
+      - "requirements.txt"
+      - ".github/workflows/agent-eval.yml"
+  pull_request:
+    paths:
+      - "agent/**"
+      - "prompts/**"
+      - "evals/**"
+      - "tests/**"
+      - "requirements.txt"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent-eval-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  unit:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Unit tests (no API calls)
+        run: pytest tests -q
+
+  live-eval:
+    needs: unit
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }} # read-only, raises the GitHub search rate limit for the tools
+      RADAR_AGENT_MODEL: ${{ vars.RADAR_AGENT_MODEL || 'claude-opus-5-5' }}
+      RADAR_TRACE_DIR: agent_runs
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: pip
+      - run: pip install -r requirements.txt
+      - name: Golden-set triage eval and fix-plan judge
+        run: |
+          if [ -z "$ANTHROPIC_API_KEY" ]; then
+            echo "No ANTHROPIC_API_KEY secret: skipping the live eval." | tee -a "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          pytest evals/agent --live -q
+      - name: Keep results and step traces
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-eval
+          path: |
+            evals/agent/results/
+            agent_runs/
+          if-no-files-found: ignore

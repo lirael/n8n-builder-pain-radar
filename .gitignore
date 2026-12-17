@@ -3,3 +3,7 @@
 .DS_Store
 evals/.cache/
 __pycache__/
+.venv/
+agent_runs/
+evals/agent/results/
+.pytest_cache/

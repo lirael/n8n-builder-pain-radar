@@ -1,0 +1,12 @@
+[project]
+name = "n8n-builder-pain-radar-agent"
+version = "0.1.0"
+description = "Python triage agent and evals for the n8n builder pain radar"
+requires-python = ">=3.11"
+
+[tool.pytest.ini_options]
+testpaths = ["tests", "evals/agent"]
+markers = [
+  "live: calls the Claude API and the public GitHub/forum APIs (run with --live)",
+]
+addopts = "-ra"
