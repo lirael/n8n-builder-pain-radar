@@ -1,0 +1,22 @@
+{
+  "_about": "Last accepted scores. CI fails when a score drops more than `tolerance` below these. null = no baseline yet, so only the floors apply. Update with: pytest evals/agent --live --update-baseline",
+  "tolerance": 0.05,
+  "triage": {
+    "version": null,
+    "model": null,
+    "categoryAgreement": null,
+    "kappa": null,
+    "severityWithinOne": null
+  },
+  "fix_plan": {
+    "judge_mean": null
+  },
+  "floors": {
+    "categoryAgreement": 0.80,
+    "kappa": 0.70,
+    "severityWithinOne": 0.85,
+    "max_error_share": 0.20,
+    "judge_mean": 3.5,
+    "judge_criterion_min": 3.0
+  }
+}

@@ -79,9 +79,12 @@ workflows/              eight n8n workflows to import
   radar-error-alert.json                emails you when any of them fails
 self-host/              docker-compose (n8n + Postgres) and .env.example
 github-fixes-repo/      the Claude Code GitHub Action for your private fixes repo
-prompts/                the triage prompt, one source of truth for evals
+prompts/                the triage prompt, one source of truth for evals, plus the agent, fix-plan and judge prompts
+agent/                  Python triage agent: tool-use loop, tools, step tracing, HTTP service for n8n
+tests/                  unit tests for the agent (no API calls)
 evals/                  golden set, run_eval.py and how the labels were made
-.github/workflows/      eval.yml: runs the evals on every prompt change
+evals/agent/            pytest evals for the agent: golden-set triage, LLM-as-judge for fix plans, baseline.json
+.github/workflows/      eval.yml and agent-eval.yml: run the evals on every prompt change
 docs/                   the public GitHub Pages dashboard (index.html, app.js, data/latest.json)
 previews/               static HTML previews of the dashboard, approve page and emails (test data)
 GUIDE – build, run and screenshot.md    full step-by-step setup
@@ -141,6 +144,62 @@ An AI that sorts user pain is only useful if the sorting is right, and stays rig
 - **Plus your own labels:** *Radar 4* compares Claude with labels you add to live posts, so the golden set doesn't become the only truth.
 
 Details, thresholds and how to change the prompt safely are in [evals/README.md](evals/README.md).
+
+## Python triage agent
+
+The n8n flow triages each post with one prompt. That works for most posts, but a one-shot prompt can't check anything: is this already reported, did a forum reply solve it, is it fixed in a newer release? The Python agent in [`agent/`](agent/) can. **n8n orchestrates, Python reasons:** n8n keeps the schedule, retries, error alerts, storage and dashboard, and calls the agent over HTTP for each post.
+
+```mermaid
+flowchart LR
+  N[n8n daily scan] -->|POST /triage| S[FastAPI service]
+  S --> L{Claude tool-use loop}
+  L -->|search_github_issues| GH[GitHub search]
+  L -->|get_github_issue| GH
+  L -->|read_forum_thread| F[community.n8n.io]
+  L -->|check_n8n_releases| R[n8n release notes]
+  L -->|submit_triage| T[Triage + evidence]
+  T -->|S1/S2 bug| FP[Fix plan<br/>structured output]
+  T & FP --> N
+  L -.every step.-> TR[(agent_runs/*.jsonl<br/>tokens, latency, cost)]
+```
+
+**Design choices**
+
+- **A short manual loop, not a framework.** In [`agent/triage.py`](agent/triage.py): every step is logged, turns are capped (8 by default), tool failures go back to Claude as errors it can work around, and parallel tool calls run side by side.
+- **The answer is a tool call.** The run ends when Claude calls `submit_triage`, whose schema is `strict`, so the output always validates. No regex over free text. It adds `duplicate_of`, `already_fixed_in`, `reasoning` and `evidence` to the n8n triage fields, so a human can see *why*.
+- **Read-only tools, untrusted data.** The tools only read two public APIs, the forum tool only accepts `community.n8n.io` URLs, results are size-capped, and the prompt treats post and reply text as data, never as instructions.
+- **Same rubric, same scorer.** The agent uses the rubric of [`prompts/triage-system.txt`](prompts/triage-system.txt), and its eval reuses the golden set and the κ scorer from `evals/run_eval.py`, so the two approaches are compared like for like.
+
+**Observability.** Each model call and tool call is one JSON line in `agent_runs/YYYY-MM-DD.jsonl` (also printed to the console): run id, step, tool and arguments, latency, tokens, stop reason and an estimated cost. The run summary adds them up, and the HTTP response returns it as `trace`, so n8n can store it next to the post.
+
+**Quality: evals as code.** [`evals/agent/`](evals/agent/) is a pytest suite:
+
+- *Golden-set triage:* the agent triages the 30 golden posts. Category agreement, Cohen's κ and severity ±1 must stay above the same floors as the n8n eval (0.80, 0.70, 0.85).
+- *LLM-as-judge for fix plans:* for the golden S1/S2 bugs, the agent drafts a fix plan and a judge scores it from 1 to 5 on grounding, root cause, actionability, test-first and the reply ([rubric](prompts/judge-fix-plan.txt)). Code checks catch hard rule breaks first, such as a reply claiming a fix has shipped. A sanity test checks that the judge scores a deliberately bad plan low.
+- *No regressions:* scores are compared with [`evals/agent/baseline.json`](evals/agent/baseline.json). A drop of more than 0.05 (0.2 on the judge's 1–5 scale) fails the build. [`agent-eval.yml`](.github/workflows/agent-eval.yml) runs the unit tests on every change and the live eval when a prompt, the agent or the golden set changes, and writes the scores to the run summary.
+
+**Run it**
+
+```
+python3 -m venv .venv && .venv/bin/pip install -r requirements.txt
+.venv/bin/pytest tests                                  # unit tests, no API calls
+ant auth login                                          # or: export ANTHROPIC_API_KEY=...
+.venv/bin/python -m agent.triage https://github.com/n8n-io/n8n/issues/47768 --fix-plan
+.venv/bin/pytest evals/agent --live                     # full eval, a few dollars on Opus
+.venv/bin/pytest evals/agent --live --update-baseline   # accept this run as the new baseline
+.venv/bin/uvicorn agent.service:app --port 8787         # the service n8n calls
+```
+
+Models default to `claude-opus-5-5` and are set with `RADAR_AGENT_MODEL`, `RADAR_FIX_MODEL` and `RADAR_JUDGE_MODEL`. Set `GITHUB_TOKEN` to raise GitHub's search rate limit for the tools.
+
+**Calling it from n8n:** an *HTTP Request* node, `POST http://host.docker.internal:8787/triage` (n8n in Docker Desktop reaches the Mac this way), JSON body `{"url": …, "title": …, "body": …, "source": …, "labels": […]}`, timeout 180 s, *Retry On Fail* on. Set `RADAR_AGENT_TOKEN` and send it as a Bearer header from a *Header Auth* credential. A failed triage returns HTTP 502 with its trace, so n8n's retries and error-alert workflow handle it like any other failed call.
+
+**Problems I hit**
+
+- *n8n's releases aren't one line.* The repo has moving tags (`v2`, `stable`, `beta`) and ships 3.x, 2.50.x and 1.123.x patches on the same day, so "latest release" first came back as `2`. The tool now skips moving tags and compares a version both with the newest stable release and with the newest patch on its own line.
+- *Forced tool choice is gone on the newest models.* `tool_choice: any` returns a 400 on Claude Opus 5.5, so the loop lets Claude choose, nudges it to `submit_triage` if it answers in text, and asks it to submit when the step limit is near.
+- *Thinking blocks come before the text.* The n8n flow broke on this once (it read the first block). The agent never parses text: it reads the `submit_triage` input, and fix plans use structured output.
+- *GitHub rate limits.* Unauthenticated search allows 10 calls a minute. A 403 becomes a tool error Claude can work around, not a crash, and CI passes its own read-only token.
 
 ## Why I built this
 
